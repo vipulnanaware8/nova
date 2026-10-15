@@ -1,0 +1,22 @@
+export type PhoneNotification = {
+  app: string;
+  package: string;
+  title: string;
+  text: string;
+  postedAt: number;
+};
+
+export type NovaEvent = {
+  type: 'listening' | 'thinking' | 'heard' | 'tool' | 'reply' | 'confirm' | 'idle' | 'level';
+  text: string;
+  id: string;
+};
+
+export type NovaPhoneModuleEvents = {
+  onNotification: (n: PhoneNotification) => void;
+  onNova: (e: NovaEvent) => void;
+};
+
+export type SmsMessage = { from: string; body: string; date: number };
+
+export type BatteryStatus = { percent: number; charging: boolean };

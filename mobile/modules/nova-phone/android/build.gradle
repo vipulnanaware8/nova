@@ -1,0 +1,29 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.novaphone'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.novaphone"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+    // sherpa-onnx's native code looks up its Kotlin classes by name - keep them in minified builds
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // "Hey Nova" keyword spotting (sherpa-onnx 1.13.8 Kotlin API; native libs are in src/main/jniLibs)
+  implementation files('libs/sherpa-onnx-1.13.8.jar')
+  // WebSocket to Nova Sync from the background listener (React Native already ships OkHttp)
+  implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+  // Gmail / Calendar access tokens for the account chosen with Continue with Google
+  implementation 'com.google.android.gms:play-services-auth:21.4.0'
+}

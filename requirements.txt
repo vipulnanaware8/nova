@@ -1,0 +1,40 @@
+# NOVA desktop core (Phase 1)
+anthropic>=1.0
+PySide6>=6.8
+numpy>=2.0
+sounddevice>=0.5
+faster-whisper>=1.1
+vosk>=0.3.45
+edge-tts>=7.3.1  # older versions get 403 from Microsoft (token change)
+miniaudio>=1.61
+pyttsx3>=2.98
+keyboard>=0.13.5
+psutil>=6.0
+pycaw>=20240316
+comtypes>=1.4
+screen-brightness-control>=0.24
+Send2Trash>=1.8
+Pillow>=11.0
+pywin32>=308
+requests>=2.32
+keyring>=25.0
+# Phase 2
+google-genai>=1.0
+google-auth-oauthlib>=1.2
+google-api-python-client>=2.150
+msal>=1.31
+websockets>=13.0
+fastapi>=0.115
+uvicorn[standard]>=0.32
+bcrypt>=4.2
+PyJWT>=2.9
+email-validator>=2.2
+pytest>=8.0
+# Phase 3
+pyautogui>=0.9.54
+soundcard>=0.4.3
+telethon>=1.36
+mcp>=2.0
+# Session 2 features
+pynput>=1.7
+sherpa-onnx>=1.10

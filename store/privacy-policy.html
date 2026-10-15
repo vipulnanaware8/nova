@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova Privacy Policy</title>
+<style>
+  :root { --bg: #ffffff; --text: #1d1d2b; --muted: #5a5a70; --accent: #5b3fe0; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14141f; --text: #ececf4; --muted: #9a9ab0; --accent: #9d86ff; } }
+  body { background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, "Segoe UI", sans-serif;
+         max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { margin-bottom: 0; } h2 { margin-top: 2em; }
+  .muted { color: var(--muted); } a { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid #8884; vertical-align: top; }
+</style>
+</head>
+<body>
+<h1>Nova Privacy Policy</h1>
+<p class="muted">Applies to the Nova Android app and the Nova desktop app for Windows. Last updated: <!-- fill in -->[DATE].</p>
+
+<p>Nova is a personal voice assistant. The Android app is a remote control for the Nova desktop app running on
+<strong>your own Windows PC</strong>. This policy explains what data the apps handle and where it goes.
+In short: <strong>we (the developer) do not operate any server that receives your data, and the apps contain no
+advertising, analytics or tracking.</strong></p>
+
+<h2>Where your data goes</h2>
+<p>The Android app talks only to the <em>Nova Sync server</em> whose address you type into the app. By default that
+server runs inside the Nova desktop app on your own PC and is reached over your local Wi-Fi. If you choose to run the
+sync server elsewhere, your data goes to that server, which you control.</p>
+<p>The desktop app sends the text of your requests to the AI service you select in its settings — Anthropic (Claude) or
+Google (Gemini) — under that provider's terms and privacy policy, or keeps everything on your PC if you choose the local
+offline model. If you link Google, Microsoft or Telegram accounts, the desktop app accesses them directly with your
+permission.</p>
+
+<h2>Data the Android app handles</h2>
+<table>
+<tr><th>Data</th><th>When</th><th>Sent to</th></tr>
+<tr><td>Email address and password</td><td>When you create an account or sign in</td><td>Your sync server (the password is stored only as a bcrypt hash)</td></tr>
+<tr><td>Voice recordings</td><td>Only while you hold the mic button</td><td>Your PC, which transcribes them locally and does not keep the audio. If your PC is offline, the recording waits on your sync server until the PC reconnects, then it is deleted from the server.</td></tr>
+<tr><td>Typed commands and Nova's replies</td><td>When you use the chat</td><td>Your PC (and from there to the AI service you chose). Commands for an offline PC wait on your sync server until delivered.</td></tr>
+<tr><td>Notifications (app name, title, text)</td><td>Only if you turn on "Show this phone's notifications on the PC" and grant notification access</td><td>Your PC, which keeps the latest 300</td></tr>
+<tr><td>Files</td><td>Only files you choose to send</td><td>Your sync server, deleted automatically after 24 hours</td></tr>
+<tr><td>Battery level</td><td>When you ask the PC for your phone's status</td><td>Your PC</td></tr>
+<tr><td>SMS and calls <em>(full version only, not in the Google Play version)</em></td><td>Only when you ask the PC to read or send an SMS or place a call, and confirm it</td><td>Your PC</td></tr>
+</table>
+<p>Your sign-in token is stored in the Android Keystore on your phone. Nothing is sold or shared with third parties
+for advertising.</p>
+
+<h2>Permissions</h2>
+<ul>
+<li><strong>Microphone</strong> — record voice commands while you hold the mic button.</li>
+<li><strong>Notification access</strong> (optional) — forward notifications to your PC.</li>
+<li><strong>Foreground service / post notifications</strong> (optional) — keep the link to your PC open in the background, shown as a persistent notification.</li>
+<li><strong>Network</strong> — connect to your sync server.</li>
+</ul>
+
+<h2>Security</h2>
+<p>Connections to a sync server on your local network use plain HTTP inside your Wi-Fi network. If you host a sync
+server on the internet, put it behind HTTPS. Account passwords are hashed; tokens expire after 30 days.</p>
+
+<h2>Deleting your data</h2>
+<p>Sign out in the app to remove the phone from your account and delete its sign-in token. To delete your account and
+all synced data, delete the sync server's database (on your PC: <code>%APPDATA%\Nova\nova_sync.db</code>) or uninstall
+the desktop app. Uninstalling the Android app removes everything it stored on the phone.</p>
+
+<h2>Children</h2>
+<p>Nova is not directed at children under 13.</p>
+
+<h2>Changes</h2>
+<p>We will update this page if the apps' data handling changes, and change the date above.</p>
+
+<h2>Contact</h2>
+<p>Questions: <!-- fill in -->[YOUR SUPPORT EMAIL]</p>
+</body>
+</html>

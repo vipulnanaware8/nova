@@ -1,0 +1,43 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local runtime data (never commit)
+*.db
+*.sqlite
+.nova_sync_secret
+nova_sync_files/
+console.log
+*.log
+Nova-phone-QR.png
+.env
+.env.*
+
+# Node / Expo (mobile/.gitignore has the Expo-specific rules)
+node_modules/
+.expo/
+
+# Secrets: signing keys, OAuth client files, Firebase app config
+*.jks
+*.keystore
+credentials.json
+credentials/
+client_secret*.json
+google-services.json
+GoogleService-Info.plist
+play-service-account.json
+
+# Firebase CLI
+.firebase/
+firebase-debug.log
+
+# Claude Code per-machine settings
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

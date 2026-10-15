@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Nova</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><radialGradient id='g' cx='35%25' cy='30%25'><stop offset='0' stop-color='%23fff'/><stop offset='.35' stop-color='%2364d2ff'/><stop offset='.8' stop-color='%235e5ce6'/><stop offset='1' stop-color='%23bf5af2'/></radialGradient></defs><circle cx='32' cy='32' r='28' fill='url(%23g)'/></svg>">
+<style>
+  :root { --bg: #f2f2f7; --side: #ebebf0; --card: #fff; --text: #1c1c1e; --muted: #8e8e93; --border: rgba(60,60,67,.12);
+          --fill: rgba(118,118,128,.10); --accent: #5e5ce6; --bad: #ff3b30; --user: #5e5ce6; --nova: #fff;
+          --blob1: #d9d3ff; --blob2: #c9ecff; --shadow: 0 6px 24px rgba(94,92,230,.08), 0 1px 3px rgba(0,0,0,.04); }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --side: #111113; --card: #1c1c1e; --text: #f2f2f7; --border: rgba(255,255,255,.08);
+            --fill: rgba(118,118,128,.22); --accent: #7d7aff; --nova: #1c1c1e; --blob1: #3b3680; --blob2: #0f4c66;
+            --shadow: 0 6px 24px rgba(0,0,0,.4); }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 15.5px/1.55 -apple-system, "SF Pro Text", "Segoe UI Variable Text",
+         "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+  body::before, body::after { content: ""; position: fixed; width: 520px; height: 520px; border-radius: 50%; filter: blur(110px);
+         opacity: .45; z-index: -1; pointer-events: none; }
+  body::before { background: var(--blob1); top: -180px; left: 10%; animation: drift 20s ease-in-out infinite alternate; }
+  body::after { background: var(--blob2); bottom: -200px; right: -100px; animation: drift 24s ease-in-out infinite alternate-reverse; }
+  @keyframes drift { to { transform: translate(80px, 60px) scale(1.12); } }
+  button { font: inherit; cursor: pointer; }
+  .orb { border-radius: 50%; flex: none; background: radial-gradient(circle at 32% 30%, #fff, #64d2ff 30%, var(--accent) 72%, #bf5af2);
+         box-shadow: 0 0 30px rgba(100,210,255,.5); animation: breathe 3.5s ease-in-out infinite; }
+  .orb.busy { animation: spin 1.2s linear infinite, breathe 1s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scale(1.07); } }
+  @keyframes spin { to { filter: hue-rotate(360deg); } }
+
+  /* ------------------------------------------------------------ login */
+  #login { height: 100%; display: grid; place-items: center; padding: 24px 16px; overflow: auto; }
+  .login { width: 100%; max-width: 380px; text-align: center; animation: rise .6s cubic-bezier(.2,.9,.25,1.15) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px) scale(.98); } }
+  .login .orb { width: 64px; height: 64px; margin: 0 auto 18px; }
+  .login h1 { font-size: 30px; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 26px; }
+  .pill { width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 13px 18px; margin: 0 0 10px;
+          border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-weight: 600;
+          transition: transform .2s cubic-bezier(.2,.8,.2,1.4), background .2s; }
+  .pill:hover { background: var(--fill); } .pill:active { transform: scale(.97); }
+  .pill svg { width: 20px; height: 20px; }
+  .pill.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; margin: 16px 0; }
+  .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  .field { width: 100%; padding: 13px 18px; margin: 0 0 10px; border-radius: 14px; border: 1px solid var(--border);
+           background: var(--card); color: var(--text); font: inherit; outline: none; }
+  .field:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+  .link { background: none; border: none; color: var(--accent); font-weight: 600; padding: 8px; }
+  .err { color: var(--bad); min-height: 22px; margin-top: 8px; font-size: 14px; }
+
+  /* ------------------------------------------------------------ app */
+  #app { height: 100%; display: grid; grid-template-columns: 270px 1fr; }
+  aside { background: color-mix(in srgb, var(--side) 85%, transparent); border-right: 1px solid var(--border); display: flex;
+          flex-direction: column; padding: 14px 10px; min-height: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; font-weight: 700; font-size: 18px; }
+  .brand .orb { width: 28px; height: 28px; }
+  .new { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+         background: var(--card); color: var(--text); font-weight: 600; margin-bottom: 12px; }
+  .chats { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  .chat-item { text-align: left; padding: 9px 12px; border-radius: 10px; border: none; background: none; color: var(--text);
+               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .chat-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .chat-item:hover, .chat-item.on { background: var(--fill); }
+  .chat-item .del { opacity: 0; border: none; background: none; color: var(--muted); padding: 0 4px; }
+  .chat-item:hover .del { opacity: 1; }
+  .me { display: flex; align-items: center; gap: 10px; padding: 10px 8px 2px; border-top: 1px solid var(--border); margin-top: 8px; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center;
+            font-weight: 700; flex: none; overflow: hidden; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .me .who { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ghost { border: none; background: var(--fill); color: var(--text); border-radius: 10px; padding: 6px 10px; font-size: 13px; }
+
+  main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .top { display: none; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .menu { border: none; background: var(--fill); color: var(--text); border-radius: 10px; width: 36px; height: 36px; font-size: 18px; }
+  #scroll { flex: 1; overflow: auto; padding: 24px 16px 12px; }
+  .thread { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .hello { text-align: center; margin-top: 10vh; animation: rise .6s cubic-bezier(.2,.9,.25,1.15) both; }
+  .hello .orb { width: 110px; height: 110px; margin: 0 auto 22px; }
+  .hello h2 { font-size: 32px; margin: 0 0 6px; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 26px; text-align: left; }
+  .chip { padding: 14px; border-radius: 18px; border: 1px solid var(--border); background: var(--card); color: var(--text);
+          box-shadow: var(--shadow); transition: transform .2s cubic-bezier(.2,.8,.2,1.4); text-align: left; }
+  .chip:hover { transform: translateY(-2px); } .chip:active { transform: scale(.97); }
+  .chip b { display: block; font-size: 20px; margin-bottom: 4px; }
+  .msg { display: flex; animation: pop .35s cubic-bezier(.2,.9,.3,1.2) both; }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+  .msg.user { justify-content: flex-end; }
+  .bubble { max-width: 85%; padding: 11px 16px; border-radius: 20px; overflow-wrap: anywhere; }
+  .user .bubble { background: var(--user); color: #fff; border-bottom-right-radius: 6px; }
+  .nova .bubble { background: var(--nova); border: 1px solid var(--border); border-bottom-left-radius: 6px; box-shadow: var(--shadow); }
+  .bubble img { max-width: 240px; border-radius: 12px; display: block; margin-bottom: 6px; }
+  .bubble p { margin: 0 0 8px; } .bubble p:last-child { margin: 0; }
+  .bubble pre { background: var(--fill); padding: 10px 12px; border-radius: 10px; overflow: auto; font-size: 13px; }
+  .bubble code { font-family: ui-monospace, Consolas, monospace; font-size: 13.5px; }
+  .bubble ul, .bubble ol { margin: 4px 0 8px; padding-left: 22px; }
+  .sources { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+  .sources a { color: var(--accent); text-decoration: none; margin-right: 10px; }
+  .tools { display: flex; gap: 4px; margin-top: 6px; }
+  .tools button { border: none; background: none; color: var(--muted); border-radius: 8px; padding: 3px 6px; font-size: 13px; }
+  .tools button:hover { background: var(--fill); color: var(--text); }
+  .dots { display: inline-flex; gap: 5px; padding: 4px 0; } .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted);
+          animation: dot 1.1s infinite ease-in-out; } .dots i:nth-child(2) { animation-delay: .15s } .dots i:nth-child(3) { animation-delay: .3s }
+  @keyframes dot { 30% { transform: translateY(-5px); opacity: 1 } 0%, 60%, 100% { opacity: .35 } }
+
+  .composer { padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); }
+  .bar { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; padding: 8px; border-radius: 28px;
+         background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); }
+  .bar textarea { flex: 1; border: none; outline: none; background: none; color: var(--text); font: inherit; resize: none;
+                  max-height: 180px; padding: 9px 6px; }
+  .round { width: 40px; height: 40px; border-radius: 50%; border: none; display: grid; place-items: center; flex: none;
+           background: var(--fill); color: var(--text); font-size: 17px; transition: transform .2s cubic-bezier(.2,.8,.2,1.4); }
+  .round:active { transform: scale(.92); }
+  .round.go { background: var(--accent); color: #fff; }
+  .round.rec { background: var(--bad); color: #fff; animation: breathe 1s infinite; }
+  .attach { max-width: 760px; margin: 0 auto 6px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .attach img { height: 46px; border-radius: 8px; }
+  .hint { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 6px 8px; }
+
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; }
+    aside { position: fixed; inset: 0 30% 0 0; z-index: 10; transform: translateX(-102%); transition: transform .3s cubic-bezier(.2,.9,.3,1);
+            background: var(--side); }
+    aside.open { transform: none; box-shadow: 0 0 60px rgba(0,0,0,.4); }
+    .top { display: flex; }
+    .hello { margin-top: 4vh; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ login -->
+<div id="login" hidden>
+  <div class="login">
+    <div class="orb"></div>
+    <section id="s-start">
+      <h1>Welcome to Nova</h1>
+      <p class="sub">Log in or sign up to continue</p>
+      <button class="pill" id="b-google"><svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button>
+      <button class="pill" id="b-phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>Continue with phone</button>
+      <div class="or">OR</div>
+      <form id="f-email"><input class="field" type="email" id="email" placeholder="Email address" autocomplete="email" required>
+        <button class="pill primary">Continue</button></form>
+    </section>
+    <section id="s-pass" hidden>
+      <h1 id="pw-title">Enter your password</h1>
+      <p class="sub" id="pw-email"></p>
+      <form id="f-pass"><input class="field" type="password" id="password" placeholder="Password" minlength="6" autocomplete="current-password" required>
+        <input class="field" type="text" id="name" placeholder="Your name" autocomplete="name" hidden>
+        <button class="pill primary">Continue</button></form>
+      <button class="link" id="b-forgot">Forgot password?</button><br><button class="link back">← Back</button>
+    </section>
+    <section id="s-phone" hidden>
+      <h1>Your phone number</h1>
+      <p class="sub">We'll text you a 6-digit code</p>
+      <form id="f-phone"><input class="field" type="tel" id="phone" placeholder="+91 98765 43210" autocomplete="tel" required>
+        <button class="pill primary">Send code</button></form>
+      <form id="f-otp" hidden><input class="field" id="otp" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" required>
+        <button class="pill primary">Verify</button></form>
+      <div id="recaptcha"></div>
+      <button class="link back">← Back</button>
+    </section>
+    <p class="err" id="login-err"></p>
+  </div>
+</div>
+
+<!-- ============================================================ app -->
+<div id="app" hidden>
+  <aside id="side">
+    <div class="brand"><div class="orb"></div>Nova</div>
+    <button class="new" id="b-new">✎ New chat</button>
+    <div class="chats" id="chats"></div>
+    <label class="toggle"><input type="checkbox" id="speak"> Speak replies</label>
+    <div class="me"><div class="avatar" id="avatar"></div><div class="who" id="who"></div><button class="ghost" id="b-out">Log out</button></div>
+  </aside>
+  <main>
+    <div class="top"><button class="menu" id="b-menu">☰</button><div class="orb" style="width:26px;height:26px"></div><b>Nova</b></div>
+    <div id="scroll"><div class="thread" id="thread"></div></div>
+    <div class="composer">
+      <div class="attach" id="attach" hidden><img id="attach-img" alt=""><span id="attach-name"></span><button class="ghost" id="b-unattach">✕</button></div>
+      <div class="bar">
+        <input type="file" id="file" accept="image/*" hidden>
+        <button class="round" id="b-file" title="Add a photo">📎</button>
+        <textarea id="input" rows="1" placeholder="Ask Nova…"></textarea>
+        <button class="round" id="b-mic" title="Speak">🎤</button>
+        <button class="round go" id="b-send" title="Send">↑</button>
+      </div>
+      <div class="hint">Nova can make mistakes. Check important info.</div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import * as fa from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const CONFIG = {
+  apiKey: "AIzaSyD9IiqVh8KLL5ZAbrlLnFDDEbhKlMC7EW8",
+  authDomain: "nova-assistant-1014430.firebaseapp.com",
+  projectId: "nova-assistant-1014430",
+  storageBucket: "nova-assistant-1014430.firebasestorage.app",
+  messagingSenderId: "501529316497",
+  appId: "1:501529316497:web:00bc012fd3834dcad14330",
+};
+// Gemini through Firebase AI Logic: the Gemini key lives in the Firebase project, never in this page
+const AI_URL = (m) => `https://firebasevertexai.googleapis.com/v1beta/projects/${CONFIG.projectId}/models/${m}:generateContent`;
+const MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest"];
+
+const $ = (id) => document.getElementById(id);
+const auth = fa.getAuth(initializeApp(CONFIG));
+auth.useDeviceLanguage();
+let user = null, chats = [], current = null, image = null, busy = false;
+
+// ---------------------------------------------------------------- login
+const steps = ["s-start", "s-pass", "s-phone"];
+const show = (id) => steps.forEach((s) => ($(s).hidden = s !== id));
+const loginErr = (e) => { $("login-err").textContent = friendly(e); };
+function friendly(e) {
+  const code = (e && e.code) || "";
+  const m = { "auth/popup-closed-by-user": "", "auth/cancelled-popup-request": "", "auth/invalid-credential": "Wrong email or password.",
+    "auth/email-already-in-use": "That email already has an account — log in instead.", "auth/weak-password": "Use at least 6 characters.",
+    "auth/invalid-phone-number": "Check the phone number (include +91).", "auth/invalid-verification-code": "That code isn't right.",
+    "auth/too-many-requests": "Too many tries — wait a minute.", "auth/billing-not-enabled": "Phone login needs the Firebase pay-as-you-go plan.",
+    "auth/operation-not-allowed": "This login method isn't switched on yet." };
+  return code in m ? m[code] : (e && e.message) || String(e);
+}
+$("b-google").onclick = () => fa.signInWithPopup(auth, new fa.GoogleAuthProvider()).catch(loginErr);
+let email = "", creating = false;
+$("f-email").onsubmit = (e) => { e.preventDefault(); email = $("email").value.trim(); creating = false;
+  $("pw-email").textContent = email; $("pw-title").textContent = "Enter your password"; $("name").hidden = true;
+  $("login-err").textContent = ""; show("s-pass"); $("password").focus(); };
+$("f-pass").onsubmit = async (e) => {
+  e.preventDefault(); $("login-err").textContent = "";
+  try {
+    if (creating) {
+      const c = await fa.createUserWithEmailAndPassword(auth, email, $("password").value);
+      if ($("name").value.trim()) { await fa.updateProfile(c.user, { displayName: $("name").value.trim() }); render(); }
+    } else await fa.signInWithEmailAndPassword(auth, email, $("password").value);
+  } catch (err) {
+    if (!creating && err.code === "auth/invalid-credential") {
+      creating = true; $("pw-title").textContent = "Create your account"; $("name").hidden = false;
+      $("login-err").textContent = "No account matched — add your name to create one (or go back if you mistyped)."; return;
+    }
+    loginErr(err);
+  }
+};
+$("b-forgot").onclick = () => fa.sendPasswordResetEmail(auth, email)
+  .then(() => ($("login-err").textContent = "Password reset email sent to " + email)).catch(loginErr);
+let verifier = null, confirmation = null;
+$("b-phone").onclick = () => { show("s-phone"); $("login-err").textContent = "";
+  if (!verifier) verifier = new fa.RecaptchaVerifier(auth, "recaptcha", { size: "invisible" }); };
+$("f-phone").onsubmit = async (e) => { e.preventDefault(); $("login-err").textContent = "";
+  let n = $("phone").value.replace(/[\s-]/g, ""); if (/^\d{10}$/.test(n)) n = "+91" + n;
+  try { confirmation = await fa.signInWithPhoneNumber(auth, n, verifier); $("f-phone").hidden = true; $("f-otp").hidden = false; $("otp").focus(); }
+  catch (err) { loginErr(err); } };
+$("f-otp").onsubmit = (e) => { e.preventDefault(); confirmation.confirm($("otp").value.trim()).catch(loginErr); };
+document.querySelectorAll(".back").forEach((b) => (b.onclick = () => { show("s-start"); $("login-err").textContent = ""; }));
+$("b-out").onclick = () => fa.signOut(auth);
+
+fa.onAuthStateChanged(auth, (u) => {
+  user = u;
+  $("login").hidden = !!u; $("app").hidden = !u;
+  if (u) { loadChats(); render(); }
+});
+
+// ---------------------------------------------------------------- chats (kept in this browser, per account)
+const key = () => `nova_chats_${user.uid}`;
+function loadChats() {
+  try { chats = JSON.parse(localStorage.getItem(key()) || "[]"); } catch { chats = []; }
+  try { $("speak").checked = localStorage.getItem("nova_speak") === "1"; } catch {}
+  current = null;
+}
+function save() { try { localStorage.setItem(key(), JSON.stringify(chats.slice(0, 50).map((c) => ({ ...c,
+  messages: c.messages.map((m) => ({ ...m, image: undefined })) })))); } catch {} }
+$("speak").onchange = () => { try { localStorage.setItem("nova_speak", $("speak").checked ? "1" : "0"); } catch {} };
+$("b-new").onclick = () => { current = null; render(); closeSide(); $("input").focus(); };
+
+function name() { return (user.displayName || user.email || user.phoneNumber || "").split(/[ @]/)[0]; }
+function render() {
+  const n = name();
+  $("who").textContent = user.displayName || user.email || user.phoneNumber;
+  $("avatar").innerHTML = user.photoURL ? `<img src="${user.photoURL}" alt="">` : esc((n[0] || "N").toUpperCase());
+  $("chats").innerHTML = chats.map((c) => `<div class="chat-item${current === c ? " on" : ""}" role="button" tabindex="0" data-id="${c.id}"><span>${esc(c.title)}</span>
+    <button class="del" data-del="${c.id}" title="Delete">✕</button></div>`).join("");
+  $("chats").querySelectorAll(".chat-item").forEach((el) => (el.onclick = (e) => {
+    const del = e.target.dataset.del;
+    if (del) { chats = chats.filter((c) => c.id !== del); if (current && current.id === del) current = null; save(); render(); return; }
+    current = chats.find((c) => c.id === el.dataset.id); render(); closeSide(); }));
+  const t = $("thread");
+  if (!current || !current.messages.length) {
+    const h = new Date().getHours(), greet = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+    const ideas = [["🌦️", "What's the weather in Pune today?"], ["✍️", "Write a polite leave email to my manager"],
+                   ["🧠", "Explain compound interest simply"], ["🍳", "Quick dinner with paneer and rice"],
+                   ["📰", "Top news in India today"], ["🇮🇳", "Translate 'see you tomorrow' to Hindi and Marathi"]];
+    t.innerHTML = `<div class="hello"><div class="orb"></div><h2>${greet}${n ? ", " + esc(n) : ""}</h2>
+      <div style="color:var(--muted)">How can I help?</div>
+      <div class="chips">${ideas.map(([i, q]) => `<button class="chip" data-q="${esc(q)}"><b>${i}</b>${esc(q)}</button>`).join("")}</div></div>`;
+    t.querySelectorAll(".chip").forEach((c) => (c.onclick = () => send(c.dataset.q)));
+    return;
+  }
+  t.innerHTML = current.messages.map(bubble).join("");
+  scrollDown();
+}
+function bubble(m, i) {
+  if (m.role === "user") return `<div class="msg user"><div class="bubble">${m.image ? `<img src="${m.image}" alt="">` : ""}${esc(m.text)}</div></div>`;
+  const src = (m.sources || []).map((s) => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title || "source")}</a>`).join("");
+  return `<div class="msg nova"><div><div class="bubble" data-i="${i}">${md(m.text)}${src ? `<div class="sources">${src}</div>` : ""}</div>
+    <div class="tools"><button data-copy="${i}">Copy</button><button data-say="${i}">🔊</button></div></div></div>`;
+}
+document.addEventListener("click", (e) => {
+  const c = e.target.dataset.copy, s = e.target.dataset.say;
+  if (c !== undefined) navigator.clipboard.writeText(current.messages[+c].text);
+  if (s !== undefined) say(current.messages[+s].text);
+});
+function scrollDown() { requestAnimationFrame(() => ($("scroll").scrollTop = $("scroll").scrollHeight)); }
+
+// ---------------------------------------------------------------- talking to Gemini (Firebase AI Logic)
+function system() {
+  const now = new Date().toLocaleString("en-IN", { dateStyle: "full", timeStyle: "short" });
+  return `You are Nova, a warm, helpful AI assistant (like ChatGPT). Now: ${now}. The user's name is ${user.displayName || "unknown"}.
+Answer clearly and concisely; use markdown (lists, bold, code blocks) when it helps. Reply in the user's language
+(English, Hindi, Marathi or Hinglish). Use Google Search (when available) for anything current: news, weather, prices, scores.`;
+}
+// Google Search grounding has its own quota (0 on the free tier of new projects) -> on 429 retry without it
+let searchOff = false;
+async function ask(contents) {
+  let last = "";
+  for (const m of MODELS) {
+    for (let a = 0; a < 2; a++) {
+      const useSearch = !searchOff;
+      const r = await fetch(AI_URL(m), { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": CONFIG.apiKey },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system() }] }, contents,
+          ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
+          generationConfig: { temperature: 0.7 } }) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
+      if (r.ok) return r.json();
+      last = r.status + " " + (await r.text()).slice(0, 160);
+      if (r.status === 429 && useSearch) { searchOff = true; a--; continue; }
+      if (r.status === 404) break;
+      if (![0, 429, 500, 503, 504].includes(r.status)) throw new Error(last);
+      if (r.status === 500 || r.status === 503) break;  // "high demand" -> next model at once
+      await new Promise((ok) => setTimeout(ok, 700 * (a + 1)));
+    }
+  }
+  throw new Error("Nova is busy right now (" + last + ")");
+}
+
+async function send(text) {
+  text = (text ?? $("input").value).trim();
+  if ((!text && !image) || busy) return;
+  if (!current) { current = { id: crypto.randomUUID(), title: (text || "Photo").slice(0, 48), messages: [] }; chats.unshift(current); }
+  const img = image; clearImage();
+  current.messages.push({ role: "user", text: text || "What is in this photo?", image: img?.url, imageData: img });
+  $("input").value = ""; grow(); render();
+  const t = $("thread");
+  t.insertAdjacentHTML("beforeend", `<div class="msg nova" id="thinking"><div class="bubble"><span class="dots"><i></i><i></i><i></i></span></div></div>`);
+  scrollDown(); busy = true; document.querySelectorAll(".orb").forEach((o) => o.classList.add("busy"));
+  try {
+    const contents = current.messages.slice(-20).map((m) => ({ role: m.role === "user" ? "user" : "model",
+      parts: [...(m.imageData ? [{ inlineData: { mimeType: m.imageData.mime, data: m.imageData.b64 } }] : []), { text: m.text }] }));
+    const res = await ask(contents);
+    const cand = (res.candidates || [])[0] || {};
+    const answer = (cand.content?.parts || []).map((p) => p.text || "").join("").trim() || "Sorry, I didn't get an answer.";
+    const sources = (cand.groundingMetadata?.groundingChunks || []).map((c) => c.web).filter(Boolean).slice(0, 4);
+    current.messages.push({ role: "nova", text: answer, sources });
+    current.messages.forEach((m) => delete m.imageData);
+    save(); render(); typeOut(); if ($("speak").checked) say(answer);
+  } catch (e) {
+    $("thinking")?.remove();
+    current.messages.push({ role: "nova", text: "⚠️ " + e.message }); render();
+  } finally { busy = false; document.querySelectorAll(".orb").forEach((o) => o.classList.remove("busy")); }
+}
+function typeOut() {   // reveal the newest reply word by word
+  const el = [...document.querySelectorAll(".nova .bubble")].pop(); if (!el) return;
+  const html = el.innerHTML, words = el.textContent.split(/(\s+)/); let n = 0; el.textContent = "";
+  const t = setInterval(() => { n += 2; el.textContent = words.slice(0, n).join(""); scrollDown();
+    if (n >= words.length) { clearInterval(t); el.innerHTML = html; } }, 22);
+}
+
+// ---------------------------------------------------------------- input, photo, voice
+$("b-send").onclick = () => send();
+$("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+const grow = () => { const i = $("input"); i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 180) + "px"; };
+$("input").addEventListener("input", grow);
+$("b-file").onclick = () => $("file").click();
+$("file").onchange = () => {
+  const f = $("file").files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { image = { url: r.result, mime: f.type || "image/jpeg", b64: String(r.result).split(",")[1] };
+    $("attach-img").src = r.result; $("attach-name").textContent = f.name; $("attach").hidden = false; };
+  r.readAsDataURL(f);
+};
+function clearImage() { image = null; $("attach").hidden = true; $("file").value = ""; }
+$("b-unattach").onclick = clearImage;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+$("b-mic").onclick = () => {
+  if (!SR) { alert("Voice input needs Chrome or Edge."); return; }
+  if (rec) { rec.stop(); return; }
+  rec = new SR(); rec.lang = "en-IN"; rec.interimResults = true;
+  rec.onresult = (e) => { $("input").value = [...e.results].map((r) => r[0].transcript).join(""); grow(); };
+  rec.onend = () => { $("b-mic").classList.remove("rec"); rec = null; if ($("input").value.trim()) send(); };
+  rec.start(); $("b-mic").classList.add("rec");
+};
+function say(text) {
+  if (!window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/[*_`#>]/g, ""));
+  u.lang = /[ऀ-ॿ]/.test(text) ? "hi-IN" : "en-IN";
+  speechSynthesis.speak(u);
+}
+
+// ---------------------------------------------------------------- small helpers
+$("b-menu").onclick = () => $("side").classList.toggle("open");
+function closeSide() { $("side").classList.remove("open"); }
+function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+function md(s) {   // tiny, safe markdown: escape first, then format
+  let h = esc(s);
+  h = h.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, l, c) => `<pre><code>${c}</code></pre>`);
+  h = h.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|\W)\*([^*\n]+)\*/g, "$1<i>$2</i>");
+  h = h.replace(/^#{1,6} (.*)$/gm, "<b>$1</b>");
+  h = h.replace(/(?:^|\n)((?:[-*] .*(?:\n|$))+)/g, (m, b) => `<ul>${b.trim().split("\n").map((l) => `<li>${l.slice(2)}</li>`).join("")}</ul>`);
+  h = h.replace(/(?:^|\n)((?:\d+\. .*(?:\n|$))+)/g, (m, b) => `<ol>${b.trim().split("\n").map((l) => `<li>${l.replace(/^\d+\. /, "")}</li>`).join("")}</ol>`);
+  return h.split(/\n{2,}/).map((p) => (/^<(ul|ol|pre)/.test(p) ? p : `<p>${p.replace(/\n/g, "<br>")}</p>`)).join("");
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# Normalise text line endings in the repo; Windows scripts keep CRLF.
+* text=auto
+*.bat text eol=crlf
+*.pyw text eol=crlf
+
+# Binary files
+*.png binary
+*.ico binary
+*.jpg binary
+*.onnx binary
+*.so binary
+*.jar binary
+*.wav binary
