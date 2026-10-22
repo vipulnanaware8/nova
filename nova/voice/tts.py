@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import queue
 import re
@@ -98,11 +99,14 @@ class TextToSpeech:
         import miniaudio
 
         mp3 = bytearray()
-        async for chunk in edge_tts.Communicate(text, voice, rate=self.rate).stream():
-            if self._stop.is_set():
-                break
-            if chunk["type"] == "audio":
-                mp3.extend(chunk["data"])
+        # aclosing: stopping mid-stream must still close edge-tts's web session
+        # (a bare break left it open -> "Unclosed client session" / "Task was destroyed" errors)
+        async with contextlib.aclosing(edge_tts.Communicate(text, voice, rate=self.rate).stream()) as stream:
+            async for chunk in stream:
+                if self._stop.is_set():
+                    break
+                if chunk["type"] == "audio":
+                    mp3.extend(chunk["data"])
         decoded = miniaudio.decode(
             bytes(mp3),
             output_format=miniaudio.SampleFormat.SIGNED16,
