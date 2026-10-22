@@ -20,6 +20,9 @@ Running record of everything done on this project, newest session last.
 | Login (2026-10-14) | Firebase project `nova-assistant-1014430`: Google, email/password, phone OTP on PC (/login), phone, website. Microsoft not set up (needs Azure app) |
 | Phone app | Standalone assistant, no Gemini key needed (Firebase AI Logic); installed on the Samsung A56 |
 | Website (2026-10-15) | **https://nova-assistant-1014430.web.app**: ChatGPT-like web app (`web/public/index.html`, deploy `tools\deploy_web.py`) |
+| Hermes features (2026-10-16) | Telegram bot (paired chat only), searchable past chats + auto memory, self-learned skills, one-time/recurring jobs delivered to Telegram |
+| AI keys (2026-10-15) | Paste any key (14 providers, auto-detected); all saved keys kept, auto-switch on failure |
+| JARVIS features (2026-10-20, PC only) | Guardian (PC health, internet, USB/startup/Defender, phone alerts), camera guard (welcome back, lock when away; intruder photo needs face set-up, owner declined), HUD (full screen Ctrl+Alt+H + corner widget), British female butler persona, slow-AI fallback, briefing from real data, butler nudges, direct Tuya + Home Assistant control, webcam gestures |
 | Skipped by owner | backup/restore, Windows installer, cross-device sync, call subtitles, Teams chat, Gemini web search |
 
 **Live configuration on the owner's PC (2026-10-10):** provider = Gemini (`gemini-flash-lite-latest`), only a Gemini
@@ -29,11 +32,25 @@ key saved (no Anthropic key), instant commands on, **speech recognition = cloud 
 **Size (2026-10-10):** ~10,400 lines of application code (desktop Python 8,463 in 59 files, server 423,
 phone TS 999, Kotlin 292, config/tools 187), ~1,240 lines of tests, ~1,050 lines of docs.
 
-**Tests (2026-10-15):** `tools\check_all.py` all pass; desktop `161 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
+**Tests (2026-10-20):** `tools\check_all.py` all pass; desktop `306 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
 (`cd server; ..\.venv\Scripts\python -m pytest tests`), mobile `npx tsc --noEmit` + `npx expo lint` clean.
 
 ### Pending / next steps
+J. Owner decided **not** to set up face recognition (2026-10-20) → camera guard runs with "any face = owner":
+   welcome back + lock when away work, intruder photos are off. Shortcut if they change their mind: tray ›
+   Set up my face, or say "set up my face". Windows Hello Face isn't possible (no IR camera); fingerprint set up.
+P. **Google Play**: code ready, .aab built (Session 6). Owner: Play developer account ($25 + ID) → Internal testing →
+   upload the .aab → add App signing SHA-1/256 to Firebase + register App Check (store/play-console.md) → closed test
+   with 12 testers for 14 days → production. Then enforce App Check (website needs reCAPTCHA first).
+W. WhatsApp token is the 24-hour temporary one → permanent System-user token. Morning briefing shows placeholders
+   when Google isn't linked → fix the prompt.
 1. Owner: try the website and the phone app (log in with Google), tell how it feels.
+0. C: freed to ~37.6 GB (2026-10-16); still optional: Docker 12 GB, Clipchamp 14 GB, Kali VM 15 GB.
+0b. Build Hermes features for the website (Firestore) and phone (APK) - owner chose them 2026-10-16, not started.
+1a. Owner: make a Telegram bot with @BotFather, paste the token in Accounts › Telegram bot, send it the
+   6-digit code (never tried with a real bot yet).
+1b. Owner: paste any AI key (Settings › AI keys › Connect). Verified live only with Gemini + a rejected Groq key;
+   tool calling on OpenAI/Groq/NVIDIA/etc. not yet tried with a real key.
 2. App Check (Play Integrity / reCAPTCHA) not enforced → anyone with the APK or website could use the Gemini quota.
 3. Google Search grounding has **0 free quota** on the Firebase project (429) → web + phone answer without live
    search for now; enabling billing (Blaze) would turn it on. Phone OTP may also need Blaze.
@@ -520,3 +537,349 @@ tools/make_icons.py  regenerates app icons + store graphics
   virtual time) — use Playwright (`npx playwright` cache) instead.
 - `check_all.py` gained "Nova website online" + "up to date" (byte compare; text compare broke on CRLF). All checks pass.
 
+
+### 2026-10-15 — NVIDIA API as an AI provider (owner: "change API key which is more efficient" → chose NVIDIA, PC only)
+- New `nova/core/providers/nvidia.py`: OpenAI-compatible `https://integrate.api.nvidia.com/v1/chat/completions`
+  via `requests` (no new dependency), tool calling, default model `meta/llama-3.3-70b-instruct`
+  (setting `nvidia_model`), fallbacks llama-3.1-70b / 3.1-8b; 404/410 → next model, 5xx/timeout → retry,
+  401/403 auth, 429 rate_limit, network → connection (offline fallback). Screenshots aren't sent (text-only model).
+- Key `nvidia_api_key` in Credential Manager (or env `NVIDIA_API_KEY`); Settings has "NVIDIA (build.nvidia.com)"
+  in the model list + an "NVIDIA API key" row (must start `nvapi-`). Translation (interpreter) uses it too;
+  usage cost counted as ₹0 (`nvidia_free_tier`). Speech recognition still uses the Gemini key. Phone/web unchanged.
+- check_all found `asyncio: Unclosed client session / Task was destroyed` in nova.log: stopping speech mid-sentence
+  broke out of edge-tts's async stream without closing it → `tts._edge_synthesize` now uses `contextlib.aclosing`.
+- Regression tests `tests/test_nvidia.py` (provider round trip, fallbacks, error kinds, TTS stream close). 169 passed;
+  Nova restarted via `Open Nova.bat`; check_all all pass.
+
+### 2026-10-15 — Paste any AI key (owner: "any API key pasted should run like all available API keys in market")
+- Owner choices: key step right after sign-in **and** one universal box in Settings; keep all keys and **auto-switch**;
+  recognise **all major providers**.
+- `nova/core/aikeys.py`: `SPECS` for Claude, Gemini, OpenAI, OpenRouter, NVIDIA, Groq, xAI, Perplexity, Cerebras,
+  Hugging Face, Fireworks, Together, DeepSeek, Mistral. `candidates()` by prefix (sk-ant-, AIza/AQ., sk-proj-, sk-or-,
+  nvapi-, gsk_, xai-, pplx-, csk-, hf_, fw_, tgp_v1_); ambiguous `sk-…` (OpenAI/DeepSeek) and prefix-less keys
+  (Mistral/Together) are tried online via GET /models (OpenRouter via /key, since its /models is public).
+  `choose_model()` = first preferred model the key has (exact or dated id). `settings.ai_keys` = priority list
+  [{provider, model}]; keys in Credential Manager (`<id>_api_key`; old anthropic/gemini/nvidia names kept).
+- `providers/openai_compat.py` (replaces nvidia.py): one provider for every OpenAI-style API; 404 → next preferred
+  model, 402/429 → rate_limit, Perplexity gets no tools (no function calling).
+- `Assistant(..., chain=entries)`: on auth / rate_limit / overloaded / other errors it moves to the next saved key
+  (`_run_with_failover`, event `provider_switch` → status line). Connection errors don't burn through keys
+  (offline fallback as before). Interpreter translation works with any provider.
+- UI: `nova/ui/keydialog.py` "Connect your AI" after sign-in (only when no key is saved; Skip remembered via
+  `ai_key_prompt_done`). Settings: "AI model" = Online (my AI keys) / Local only; "AI keys" list (in-use first,
+  Use first / Remove) + paste box with Connect (checked in a worker thread).
+- Live: owner's Gemini key detected + answered via the chain (2.7 s); fake Groq key rejected by Groq → switched to Gemini.
+- check_all found an MCP `memory_graph` start failure (transient npx hiccup; server fine when run by hand) → plug-ins
+  now retry start up to 3× (3 s apart), ERROR only if all fail. Regression tests: `tests/test_aikeys.py`,
+  `test_mcp_plugin_retries_failed_start`. 196 passed; Nova restarted via `Open Nova.bat`; check_all all pass.
+- Gotcha: offscreen Qt renders garbage glyphs even with QT_QPA_FONTDIR — layout checks only. Test scripts that import
+  numpy may die with "OpenBLAS memory allocation failed" on this low-RAM PC → set OPENBLAS_NUM_THREADS=1.
+
+### 2026-10-15 — Website answered with pictures (owner: "giving answers in photo, I don't want that")
+- The website sent the `generate_image` tool with every message, and the lite model replied with pictures to normal
+  questions. Now `wantsImage(text)` (make/draw/create/bana… + image/photo/logo… words, or a message starting with
+  "draw/paint/sketch") decides whether the tool is offered at all, and the system prompt says "always answer in text".
+- Gotcha: patching JS regexes through a Python heredoc turned `\b` into a backspace char → patch via a script file.
+- Regression test `tests/test_website.py` (runs the detector with node). Deployed.
+
+## Session 5 — 2026-10-16
+
+### Hermes Agent features (owner: "from this hermes-agent which feature can we add" → chose all 4)
+- Compared with NousResearch/hermes-agent; Nova already had memory, MCP, automations, any-provider keys.
+  Owner picked: Telegram bot, self-made skills, remembers past chats, scheduled AI jobs.
+- **Past chats** (`nova/core/history.py`): table `chat_log` + FTS5 `chat_fts` (LIKE fallback), every request/reply
+  per Voice ID profile (guests not kept), 365 days; tools `search_past_chats(query, day, last_days)`,
+  `clear_chat_history` (ask). **Auto memory**: prompt says save lasting facts without "remember"; every 6th turn
+  a hidden "[memory check]" nudge. Settings `chat_history`, `auto_memory`.
+- **Self-made skills** (`nova/core/learned.py`): `Assistant._trace` records tool calls; after a request with ≥2
+  successful task tools (bookkeeping tools ignored, last step must succeed) `learned.learn` saves/refines a skill
+  (keyword Jaccard ≥ 0.5 or same tool sequence → update steps, uses+1). Similar later requests get a
+  "[learned skill …] steps that worked" block. No extra model calls. Tools list_learned_skills / forget_learned_skill.
+- **Scheduled jobs**: trigger `once` (date + time, fires up to a day late if Nova was off, then disables itself);
+  `automations.deliver` column (pc | telegram) via storage MIGRATIONS; `create_automation(deliver=…)`; skills
+  export/import keep it; `_run_automation` sends to Telegram (falls back to a PC alert with a hint).
+- **Telegram bot** (`nova/core/telegram_bot.py`): Bot API long polling with `requests` (no new dependency, no open
+  port); token in Credential Manager `telegram_bot_token`; pairing = send the 6-digit code shown in Accounts ›
+  Telegram bot → `telegram_bot_chat_id`; other chats → "This Nova is private"; private chats only. Voice notes →
+  STT on the PC; photos/files → attachments; `/stop`; confirmations = inline Allow/Deny (120 s, wrong chat ignored);
+  generated files sent back; replies split at 4000 chars. Controller: `submit(..., telegram=chat)`, `_tg` drives
+  confirm + reply routing; source tag `[telegram]` in the prompt.
+- Bug found by the new tests: a guest request left the memory profile contextvar at "guest", so a later
+  `remember` in the same thread saved under the guest → conftest resets the profile after each test.
+- `check_all.py` now sets OPENBLAS_NUM_THREADS=1 (random OpenBLAS crash at 1 GB free RAM); phone lint/tsc can crash
+  Node for the same reason → rerun alone.
+- Tests: `tests/test_hermes.py` (12) → 227 passed; window builds off-screen; Nova restarted via `Open Nova.bat`
+  (new tables present in the real nova.db); check_all all pass (phone lint after a retry).
+- Not yet tried live: a real Telegram bot (needs the owner's BotFather token).
+
+
+### 2026-10-16 — Website: "Top news in India today" → "Sorry, I didn't get an answer"
+- Cause: Google Search grounding has 0 free quota (429) and without it Gemini has no live news. Owner chose the
+  **free news feed** (not billing): news questions (`wantsNews`: news/headlines/khabar/samachar/खबर/बातम्या…) fetch
+  Google News India RSS (top stories, or a search feed for the topic words; Hindi feed for Devanagari) through
+  **api.rss2json.com** (free, CORS `*`; allorigins was down, corsproxy needs a key, GDELT rate-limits) and pass the
+  headlines (last 2 days) to the model; source chips link the articles. Weather/prices still have no live data.
+- Empty model answers now retry once without tools and say "couldn't get an answer (reason)" instead of the bare message.
+- Verified in Edge via Playwright with a temporary user (deleted): "Top news in India today" and "cricket news" →
+  real summaries with sources. Regression test `test_news_questions_get_live_headlines`; 228 passed; check_all all pass.
+
+### 2026-10-16 — "Not working like Hermes" → real agent on the PC (owner chose: PC agent + website + phone + Telegram)
+- Found: no chats/skills recorded on the PC since the restart (owner was testing the website/phone, which don't have the
+  Hermes features yet); Telegram bot never connected (needs the owner's BotFather token); Nova had no terminal/code tools.
+- **PC agent** (`nova/agents/terminal.py`): `run_command` (PowerShell/cmd) and `run_python` (script saved in
+  `%APPDATA%\Nova\scripts`, run with the venv python.exe), both **ask** with the exact command/script, output captured
+  (6000 chars, middle cut), timeout 5-600 s, owner-only (`OWNER_ONLY_AGENTS` + "terminal"). **Sub-agents**:
+  `delegate_tasks(tasks)` → up to 4 helpers in parallel threads, each a fresh provider conversation
+  (`_spawn_provider`), SAFE-level tools only, 10 steps, results combined. Prompt: "you are an agent… fix your own errors".
+  Task-board labels added. Agent words (install, terminal, python, organize, all files…) route to the strong model.
+- **Live finding**: the lite model invented "173 GB free" (C: really has **0.2 GB free of 300 GB** — explains the random
+  test/Node crashes); the strong model was right but `gemini-flash-latest` is overloaded (503, 16-45 s).
+  → `gemini_strong_model` = **gemini-3.5-flash** (~2 s; settings migration v5) and strong requests fall back to other
+  strong models (`STRONG_MODELS`) before the lite ones. Same request: 45 s wrong-prone → 6.8 s correct.
+- Owner asked "Gemini not responding, change API key?" → key is fine (no auth errors); the free models are overloaded /
+  some features have 0 free quota. Suggested adding a free second key (e.g. Groq) — Nova auto-switches.
+- Tests: `tests/test_agent.py` (6) + strong-fallback regression → 235 passed; Nova restarted via `Open Nova.bat`
+  (settings v5 applied); check_all all pass.
+- **Still to do from the owner's choice:** Hermes features on the website (memory/past chats/skills via Firestore) and
+  on the phone (new APK); Telegram walkthrough with the owner.
+
+### 2026-10-16 — Freed C: drive (0.2 GB → 37.6 GB free of 300 GB), owner request
+- Cleared caches: npm 5.8 GB, Gradle caches/wrapper 2.5 GB, pip 1.4 GB, temp files older than 1 day (9.7 GB total).
+- Owner chose: both Kali .7z archives (extracted VM kept), downloaded films in Downloads (personal IMG_*.MOV, screen
+  recordings, SIH videos, aarti video kept), installers (OllamaSetup, mongodb .msi, 2× postgresql .exe, postgres +
+  Proteus .zip; their extracted folders kept) → Recycle Bin, then emptied with the owner's OK.
+- Left for the owner to decide: Docker WSL disk 12.2 GB, Clipchamp cache 13.9 GB, extracted Kali VM 14.8 GB, OneDrive 16 GB.
+- Owner then asked: deleted both Kali VirtualBox VMs ('kali', 'kalinew' via VBoxManage unregistervm --delete; VM 'vipul' kept) + the Kali folder, and reset Clipchamp (Reset-AppxPackage). C: free: 66 GB.
+
+### 2026-10-16 — "Nova not responding / should do everything, on web, app and desktop"
+- Live test with the owner's key: weather/news/IPL questions only **opened a browser search** (Gemini has no web
+  search tool; Google Search grounding = 429 on the owner's key too), and "15% of 2400" asked to run a Python script.
+  Log also showed a DNS outage at 09:16 (Wi-Fi), now fine.
+- **PC** `nova/agents/live.py`: `get_weather` (Open-Meteo geocoding + forecast, prefers Indian places, IP city default),
+  `get_news` (Google News RSS), `search_web` (Bing results page with real URLs decoded from `u=a1<base64>` + top-3
+  pages read in parallel → best-matching sentences + Wikipedia summary). Prompt: answer with facts, never just open a
+  browser search; do arithmetic yourself. **Hard cap 3 search_web calls per question** (lite model did 7-11, 65 s).
+  Results: weather 6 s, news 6 s, IPL 11 s (1 search), all correct. Guests may use the three live tools.
+- **Website**: real tool loop (≤5 rounds, functionResponse, model turn kept for thought signatures) with get_weather
+  (Open-Meteo, CORS ok), get_news (rss2json), search_wikipedia (origin=*), remember/forget_memory (localStorage per
+  account, injected into the prompt), search_past_chats (all saved chats). Google Search grounding no longer tried
+  (searchOff=true). Verified in Edge: weather, "2026 IPL final" (RCB beat GT), memory recalled in a new chat.
+- **Phone** (`LiveTools.kt`): same weather/news/Bing+Wikipedia search, `ChatLog` (last 400 exchanges, SharedPreferences)
+  + `search_past_chats`, auto-remember prompt, pictures only when asked, search cap 3. EAS build
+  6f85e781 started (phone not connected; install from the link). Kotlin not compiled locally.
+- Tests: `tests/test_live.py` (5) + website tool test → 241 passed; Nova restarted; check_all all pass.
+- Gotcha: the temp cleanup emptied `scratchpad/pt/platform-tools` (adb) → re-extracted from `pt.zip`.
+- EAS build 6f85e781 **finished** (Kotlin compiled): https://expo.dev/artifacts/eas/7j7dD0ksFgyoAyJMfp1KG2fEdcZRZanzEJSzT7qcpIo.apk — not yet installed (phone not connected).
+- Website **full web search** (owner: "all websearch can it do"): `search_web` = DuckDuckGo HTML results read through
+  **r.jina.ai** (free, CORS allowed; Bing via jina is blocked for abuse, rss2json can't read Bing) → titles, snippets,
+  real URLs (uddg=), source chips; cap 3 per question. Verified in Edge: petrol price Pune ₹111.90, IPL 2026 final,
+  Phoenix Mall Sunday timings. Now web search works on PC, phone (new APK) and website.
+
+### 2026-10-16 — WhatsApp: chat with Nova like a contact (owner chose the official Meta Cloud API)
+- `nova/core/whatsapp_bot.py`: separate webhook-only FastAPI server on **127.0.0.1:8766** (only `/whatsapp/webhook`;
+  the sync server/dashboard are NOT exposed) + **Cloudflare quick tunnel** (`cloudflared`, auto-downloaded to
+  `%APPDATA%\Nova\bin`, no account). The trycloudflare URL changes each start → Nova re-registers the webhook itself
+  (`POST /{app-id}/subscriptions` with app-id|app-secret, fields=messages, random `whatsapp_verify_token`).
+  POSTs need a valid `X-Hub-Signature-256` (app secret); only `whatsapp_owner` is answered; duplicate deliveries
+  ignored. Text, voice notes (STT on the PC), photos/files; Allow/Deny = interactive reply buttons; generated files
+  uploaded back; replies split at 4000. Token + app secret in Credential Manager (`whatsapp_token`,
+  `whatsapp_app_secret`). Accounts tab: Phone number ID, App ID, your number, token, app secret → Connect.
+- Automations `deliver` gained "whatsapp" (works only within 24 h of the owner's last WhatsApp message — Meta needs
+  approved templates otherwise; Nova falls back to a PC alert explaining that).
+- Bug found by the tests: with `from __future__ import annotations`, a locally imported `fastapi.Request` made
+  FastAPI treat `request` as a required query param (422) → module-level import.
+- Verified: tunnel from the internet → verify challenge 200, `/dashboard` through the tunnel 404.
+  Tests `tests/test_whatsapp.py` (6) → 247 passed; Nova restarted; check_all all pass.
+- **Owner to do:** Meta developer app + test number setup (steps in the chat / SETUP.md), then paste the 5 values.
+- **Live 2026-10-16 (done in the owner's Chrome via Claude in Chrome):** owner registered as Meta developer + created
+  business portfolio "VIPUL" (accounts/terms done by the owner or with explicit yes); app **Nova Assistant**
+  (App ID 1820672075613748), WhatsApp test number **+1 555 204 3254** (Phone number ID 1360060697191660, WABA
+  1128999946304196), recipient +91 99706 59793 verified. Owner pasted the token + app secret into Nova himself
+  (Claude must not enter tokens/secrets). **First WhatsApp chat worked**: "Hi" → reply; "Give me pune news" → real
+  headlines. Webhook re-registers after restarts (verified). Added webhook logging (delivery received / bad signature).
+- Pending: the token is the 24-hour temporary one → set up a permanent System-user token. Noticed: the 09:18 morning
+  briefing printed placeholders ("[events]", "[unread_emails]") because Google isn't linked → fix the briefing prompt.
+
+## Session 6 — 2026-10-17
+
+### Play Store readiness (owner: "is it ready, upload app on Play Store" → chose "fix all code blockers", drop Gmail)
+- Audit: missing AI-answer reporting, in-app + web account deletion, App Check, Gmail restricted scope (CASA review),
+  privacy policy outdated/offline, no Play build yet. Owner-only: Play developer account ($25 + ID), 12 testers × 14
+  days closed test, foreground-service video.
+- **Phone**: `src/support.ts` (support email, privacy/delete URLs, `isPlayBuild`, `reportUrl`); ⚑ Report under every
+  Nova answer (mailto with the answer quoted); Settings › Privacy policy + **Delete my account and data**
+  (`deleteFirebaseAccount` → `NovaPhone.wipeData()` = memories, chat log, personal key, Google account; handles
+  requires-recent-login); quick action "emails" → "news" in Play build; Google scopes = Calendar only in Play build.
+- **Kotlin**: `AppCheck.kt` (Play Integrity in Play builds, debug provider otherwise; `X-Firebase-AppCheck` header on
+  Firebase AI Logic calls; firebase-bom 34.18.0 = RNFirebase 26.4.0's); `isPlayBuild` = SEND_SMS not in the manifest
+  (removed by blockedPermissions) → PhoneTools hides call/send_sms/gmail_* and asks Calendar-only scope.
+  Not enforced yet: needs the Play App Signing SHA-256 registered (steps in store/play-console.md).
+- **Website**: `privacy.html` (rewritten for the standalone app: Firebase Auth, AI Logic, wake word on device, live-info
+  services, Play Integrity), `delete-account.html` (steps + email/password delete form), menu Privacy · Delete account
+  (deleteUser + local chats/memories wiped), ⚑ Report on answers. Verified in Edge with a temp user: delete → account gone.
+- `store/play-console.md` rewritten (data safety table, URLs, AI content, microphone FGS text + video script, App Check
+  enforcement steps); release checklist updated. eas.json production uses the local upload key.
+- Tests: website/phone policy tests → `tests/test_website.py` 5 passed. Play build (.aab) f82f2886 started.
+- Play build f82f2886 **finished** (Kotlin + App Check compiled): https://expo.dev/artifacts/eas/uSF3WkkzlOQiwM9PiyJ9tnEBSESMbT5tay9tteX6FFs.aab — owner uploads it to Play Console › Internal testing.
+
+### 2026-10-17 — "All features everywhere" → one brain on the PC (owner chose "PC is the brain")
+- Firebase **Realtime Database** created (asia-southeast1, `nova-assistant-1014430-default-rtdb`, free tier) via the
+  CLI token; rules: everything denied except `nova/<uid>` for that signed-in user (anonymous read → 401).
+- `nova/core/relay.py`: PC signs in as the owner with a Firebase **refresh token** (Credential Manager
+  `firebase_refresh_token`, settings `firebase_uid/email`; token's user_id must match), heartbeat `nova/<uid>/pc`
+  every 30 s, SSE listener on `inbox` (requests ≤ 10 min old; others dropped), progress + reply in `outbox`
+  (`agents` = which Nova agents worked), Allow/Deny via `confirm/<id>/answer`. No port opened on the PC.
+  Gotcha: `requests.iter_lines()` buffers 512 bytes → Firebase's small SSE events never arrived → `chunk_size=1`.
+- Login page now also hands `uid` + `refresh_token` to the desktop app; first login links automatically,
+  Accounts › "Use Nova everywhere" › **Link my account** for an existing install (opens /login, polls).
+- Controller: `submit(..., relay=id)` like WhatsApp/Telegram: reply, confirm and tool progress go back through the relay;
+  sources "web" / "phone"; prompt knows `[web]`.
+- **Website**: watches `nova/<uid>/pc` (fresh < 100 s, re-judged every 15 s); when online, text questions go to the PC
+  (`askPc`: inbox → outbox, status shown live, confirm() dialog for Allow/Deny); badge "💻 Using Nova on your PC";
+  every answer labelled "💻 Nova on your PC · <agents>" or "🌐 Website Nova (Gemini) · <tools>" (owner asked
+  "which agent"). Attachments/pictures still answered by the website itself.
+- Verified end to end with a temporary account (deleted): badge shown, question reached a relay on this PC, Allow/Deny
+  dialog appeared on the website and the answer returned in 8-10 s. `tests/test_relay.py` (6) → 255 passed.
+- **Not done yet (phase 2): the phone app** still uses its own brain; next: phone sends to the PC when it's online and
+  the PC can run phone actions (torch, calls…) through the relay. Owner must click **Link my account** on the PC once,
+  using the same login as the website/phone.
+
+### 2026-10-17 — "Can Nova do everything ChatGPT/Gemini does?" → owner chose: Deep Research, live voice, better pictures + Canvas, phone = PC brain
+- **Deep Research** (`nova/core/research.py`, tool `deep_research` in Assistant builtins → `Assistant.research`):
+  plan 4-6 queries (model, JSON) → search each (parallel) → round-robin de-duplicated results → read up to 14 pages
+  (`page_text`: paragraph/list/heading text, 3000 chars) → strong-model report with [n] citations, comparison tables,
+  "don't let one source dominate" → Sources list appended → `Documents\Nova Research\<topic> <date>.md` + `.docx`
+  (new dep **python-docx**; small markdown→Word converter with headings, lists, bold, tables). The Word file is
+  attached (shown on the PC, sent on WhatsApp/Telegram); progress on the status line and through the relay.
+  Live: "best electric scooters under ₹1.5 lakh" → 13 models, 14 sources cited, ~77 s.
+- **Found while testing: Bing answers scripted searches with junk after heavy use** ("Area 51", ChatGPT, a Rajasthan
+  govt site for an EV query) → `live.search()` = **DuckDuckGo via r.jina.ai first**, Bing fallback filtered by
+  `_on_topic` (≥2 query words in title/snippet). search_web and research both use it. Regression tests.
+- Filenames keep dots ("1.5 lakh"; Path.with_suffix would cut there) and are cut at a word boundary.
+- Tests: `tests/test_research.py` (4) + search regression → 260 passed.
+- **Phone = PC brain** (2026-10-17): Kotlin `PcRelay.kt` — `NovaBrain.ask` (typed + "Hey Nova" voice) first asks Nova
+  on the PC when it's online (Firebase user's ID token via native FirebaseAuth; heartbeat < 100 s, cached 20 s;
+  attachments/photos stay on the phone brain), follows `outbox` status, answers Allow/Deny with the phone's UI, and
+  while waiting runs `nova/<uid>/phone/<id>` commands with its own PhoneTools (only tools this build offers).
+  Falls back to the phone brain on any failure. Setting "Use Nova on my PC when it's on" (default on).
+  module build.gradle + `firebase-auth` (BOM 34.18.0).
+- PC: `relay.phone_command()` (unique ids; Firebase deletes children) + tool **`phone_action`**
+  (`nova/agents/phone_hands.py`: flashlight, alarm, timer, reminder, open app, volume, navigate, play, WhatsApp,
+  contacts, battery, call/SMS on the full build, calendar), available when the relay is linked; `relay.ACTIVE`.
+  Limit: phone actions run only while the phone app is waiting for a PC answer or open — not from WhatsApp with
+  the app closed (later: keep a listener in the wake service).
+- Tests 262 passed. Phone APK building (EAS preview).
+- **Live voice on the PC** (`nova/voice/live.py`, Gemini Live): mic 16 kHz PCM streamed with
+  `send_realtime_input`, native-audio voice (24 kHz) played as it arrives, `interrupted` flushes playback (barge-in),
+  Nova's own voice gated out of the mic while speaking unless the user is louder (4× noise floor). 56 tools from
+  LIVE_AGENTS (no terminal/mouse) + `end_live_conversation`; tool calls go through `Assistant._execute` (permissions,
+  Allow/Deny, action log). Transcripts of both sides go into the chat. Models: gemini-2.5-flash-native-audio-latest,
+  fallback gemini-3.1-flash-live-preview (both verified with the owner's key; native audio answered "33.1°C in Pune"
+  via get_weather). Start: say/type "live mode" (LIVE_WORDS, local only), Home › 🎙️ Live talk, tray › Live
+  conversation; stop: "stop live mode"/"bye", tray again, Ctrl+Alt+X. The "Hey Nova" engine is shut down during
+  a live session and restarted after. Phone live voice: not built yet.
+- Phone build 112edbc0 failed: `firebase-auth 24.2.0` has Kotlin 2.3 metadata, project uses 2.1 →
+  `-Xskip-metadata-version-check` for the module. Gotcha: EAS logs are brotli (`curl --compressed`).
+- Tests: `tests/test_live_voice.py` → 264 passed.
+- **Better pictures**: Google image models = 0 free quota (429) on the owner's key; Pollinations anonymous now only
+  serves `sana`. → `images.enhance_prompt()` (gemini-flash-lite rewrites short requests into a 50-90-word art prompt,
+  skipped for long prompts / on failure) before every backend. Owner chose to add a free **Hugging Face** key for
+  FLUX (owner creates + pastes it; Nova's `_huggingface` backend already exists).
+- **Canvas (website)**: side editor panel (`#canvas`, textarea, title, Copy/Download/Close; full-screen on phones);
+  tools `open_canvas(title, content, kind, language)` / `update_canvas(content, title?)`; open canvas text is sent
+  with every question (≤30k chars); canvas work stays on the website brain (not relayed to the PC); saved per chat.
+  Verified in Edge: 300-word Pune essay opened in the canvas, "make it shorter + monsoon title" revised it in place.
+- **Phone build blocked**: EAS free plan has no Android builds left until 1 Nov 2026. Owner chose to build on this
+  PC → downloading JDK 17 + Android cmdline-tools to **D:\AndroidBuild** (SDK 36, build-tools 36.0.0, NDK 27.1.12297006
+  needed; Gradle/maven caches also on D:).
+- check_all caught: (1) the image test counted web calls and the new prompt enhancer added one (and would use the
+  real Gemini key) → conftest `no_prompt_enhancement` autouse + own enhancer test; (2) phone lint: a native function
+  named `usePc()` is treated as a React Hook → renamed `pcBrainEnabled()`. 266 passed; tsc + lint clean.
+- Owner asked for Gemini/GPT image generators: both backends already exist (`_gemini`, `_openai` gpt-image-1, used in
+  AI-key order) but need paid access — Gemini key has 0 image quota (enable billing in AI Studio) / OpenAI needs a
+  key with credit. Owner to decide; Hugging Face no longer needed if they do.
+- Android SDK on D:\AndroidBuild: JDK 17.0.20.1, cmdline-tools 9862592, licenses accepted (owner OK), CMake 3.22.1
+  installed, NDK 27.1 downloading.
+- **Phone APK built locally** (EAS free builds used up): `npx expo prebuild -p android --clean` (android/ is
+  git-ignored; prebuild's package.json script change reverted), release signing from env (`NOVA_KS_*`, read from
+  mobile/credentials.json by `tools/build_phone_local.py`; never written to files), arm64-v8a only, Gradle home on
+  D:\AndroidBuild\gradle-home, hotspot-friendly timeouts/retries in android/gradle.properties. First run failed on
+  downloads (TLS handshake cut, read timeouts), second run BUILD OK (~65 MB). Signed SHA-1 90:78:D9… (same key).
+  Copied to Desktop\Nova-phone-2026-10-17.apk; phone not connected yet → install via adb when plugged in.
+  Rebuild later: `.venv\Scripts\python tools\build_phone_local.py` (re-run prebuild + signing patch if android/ is wiped).
+
+## Session 7 — 2026-10-18
+- Owner asked how to improve picture quality → chose a **free NVIDIA key** (build.nvidia.com, no card). NVIDIA
+  backend now tries **FLUX.1-dev** first (30 steps, cfg 3.5), then FLUX.1-schnell, then SD3-medium; 404/422 or a
+  busy FLUX.1-dev fall through. Endpoints verified live (401 without key). Owner pastes the nvapi- key in Settings ›
+  AI keys (it also becomes a backup chat provider). Tests updated (20 image tests pass).
+- Owner: "replace the whole brain with NVIDIA NIMs, best model?" → found Nova's NVIDIA list (llama-3.3/3.1) is
+  **retired** from build.nvidia.com (public /v1/models, 81 models). New order: z-ai/glm-5.3-flash,
+  deepseek-ai/deepseek-v4.1-flash, moonshotai/kimi-k2.6, z-ai/glm-5.3, nvidia/nemotron-3.5-super-vl-120b-a12b,
+  openai/gpt-oss-20b; smart routing sends hard/agent requests to `nvidia_strong_model` = kimi-k2.6. Not yet measured
+  with a real key (owner hasn't pasted it) → benchmark speed + tool calling once it's in, then fix the order.
+  Gemini still used for: cloud speech-to-text (or local Whisper), live voice (Gemini Live), prompt enhancement,
+  phone/website when the PC is off. 268 passed.
+
+## Session 8 — 2026-10-20
+
+- WhatsApp permanent (System-user, never expires) token verified: webhook live after restarts, deliveries arriving.
+  Bug fixed: cloudflared error lines mention `https://api.trycloudflare.com`, which was taken as the tunnel
+  (webhook ~70 s late) → `whatsapp_bot.TUNNEL_URL` skips `api.`; regression test.
+- Owner asked "JARVIS features compared to Nova" → chose: camera presence + intruder, HUD full screen + corner
+  widget, guardian (health, internet, security, phone alerts), **British female butler** persona.
+- **Guardian** (`nova/core/guardian.py`): 5 s loop; CPU ≥90 % / RAM ≥95 % for 3 min (names the hungriest app,
+  processes summed per app), drive < 5 GB / 5 %, foreground app hung 10 s, internet down (2 misses) / back
+  ("down for N minutes"), never-seen USB VID/PID (known list in kv), new Run-key / Startup-folder entry (snapshot
+  in kv, Nova's own ignored), Defender events 1116/1006/1015 (win32evtlog, readable without admin). The Security
+  log (failed logins) needs admin → not possible; the camera covers strangers. Cooldowns per warning; serious ones
+  → WhatsApp + Telegram (`Controller._send_phone`). Tools `pc_health_report`, `show_hud`.
+- **Camera guard** (`nova/core/sentry.py`): opencv-python + YuNet/SFace models (`%APPDATA%\Nova\models`,
+  from opencv_zoo with the owner's OK). Webcam opened for a moment every 4 s (8 s when locked; DSHOW, ~2 s).
+  Owner face = SFace vectors DPAPI-encrypted (`face_owner`), match ≥ 0.40. Logic in pure `observe()`: welcome back
+  after ≥ 5 min away; lock when no face AND no input for `camera_away_s` (90 s), never during a full-screen app;
+  intruder = big unknown face, owner not in view, PC in use or locked, 2 checks in a row → photo in
+  `%APPDATA%\Nova\intruders` + WhatsApp/Telegram photo, silent on the PC, 10 min cooldown.
+  Settings › My face: Set up (8 s, ≥ 5 samples) / Forget. Without a face profile any face counts as the owner.
+- **HUD** (`nova/ui/hud.py`): full-screen overlay (rings pulse with Nova's voice, CPU/memory/disk/battery gauges,
+  network, internet/camera/AI, weather, reminders, guardian warnings, headlines) on Ctrl+Alt+H, tray, "show HUD" /
+  "JARVIS mode" (`HUD_WORDS`, no model call) or the model; corner widget top-right (drag, double-click = HUD,
+  right-click hide). Rendered off-screen and checked.
+- **Persona** `butler` (witty British, JARVIS-style, addresses the user by `user_title` or name); this PC set to
+  butler + en-GB-SoniaNeural.
+- **Speed** (`nova/core/speed.py`): per-AI answer time (EMA; failure = 30 s; forgotten after 30 min). A new
+  conversation starts on a faster saved AI only when the first has been > 8 s and another ≥ 2× faster (unmeasured
+  ones probed in the background); otherwise the owner's order (NVIDIA first). Setting `auto_fastest`.
+- Bug: settings.json saved by PowerShell (UTF-8 BOM) crashed Nova at start → `Settings.load` reads utf-8-sig; test.
+- New dep `opencv-python`. Tests `tests/test_jarvis.py` (22) → 291 passed; Nova restarted via `Open Nova.bat`;
+  check_all all pass.
+- Note: `stt_model` is "medium" in the owner's settings (the Whisper fallback loads ~1.5 GB on this low-RAM PC).
+- Owner: no face recognition (camera guard = any face). Windows Hello Face impossible (no IR camera); owner set up
+  fingerprint. Face set-up shortcuts added anyway (tray, "set up my face" → `FACE_WORDS`).
+- Owner: "JARVIS features are for the PC, keep the phone normal" → phone/website unchanged. Then chose all four:
+- **Morning briefing fix**: `proactive.briefing_facts()` gathers real data (calendar if linked, important mail,
+  today's reminders, weather, headlines, PC problems) and `briefing_prompt()` says "only these facts, no
+  placeholders"; unlinked accounts are simply left out. `important_mail()` shared with the mail alerts.
+- **Butler nudges** (`butler_nudges`, `break_after_min` 120): break after 2 h without a 5-min pause (once per
+  stretch), meeting within 30 min + battery ≤ 40 % unplugged, still working 01:00-04:00 (once a night).
+- **Direct smart home** (`nova/agents/smartdevices.py`): Tuya OpenAPI client (HMAC-SHA256 signing, token cache,
+  `/v1.0/iot-01/associated-users/devices`, data-point commands: switch, brightness v1/v2, colour, temperature,
+  fan speed) + Home Assistant REST (`/api/states`, `/api/services`). Tools `list_smart_devices`, `control_device`
+  (name matching: exact → words → category → fuzzy; "all lights"); nothing found → spoken to Alexa as before.
+  Accounts › Smart home (Tuya data centre/Access ID/Secret, HA URL/token; secrets in Credential Manager). Not tried
+  with real credentials yet (owner has Tuya/Smart Life + HA + Alexa).
+- **Gestures** (`nova/core/gestures.py`): opencv_zoo MediaPipe palm detector + hand landmarks (downloaded with the
+  owner's OK, ~18 ms/frame). Camera on (8 fps) only while Nova speaks, media plays (pycaw session peak meter) or an
+  Allow/Deny card is up; released 3 s later; pauses the camera guard meanwhile. Palm held → stop Nova; wave → media
+  play/pause key; thumbs up/down → Allow/Deny (`_confirm_pending`). Pose rules + wave detection unit-tested with
+  synthetic landmarks; **not yet verified with a real hand on the webcam**.
+- Tests `tests/test_jarvis2.py` (14) → 306 passed; Nova restarted; check_all all pass.
+- Gesture fixes after the owner's first tries: a wave that began as a still palm fired "palm" (did nothing with
+  only music playing) → palm or wave = play/pause when Nova isn't talking, one-turn wave counts, cooldown 3 s;
+  camera clash with the camera guard → retries opening; after a gesture paused the music the camera switched off
+  (nothing playing) so it couldn't resume → keeps watching 60 s (`_gesture_paused_until`). **Owner confirmed:
+  SUCCESS** (log: palm, wave, thumbs_up recognised on the real webcam).
+- Internet outage 16:28-18:21: Nova crashed once at 16:28:16 (pythonw 0xC0000409, "faulting module unknown",
+  3 s after net_down; supervisor restarted it) - cause not found, watch for repeats. The restarted Nova couldn't
+  open the WhatsApp tunnel and never retried → `_start` failures now retry every 60 s (`RETRY_S`) and log a
+  warning instead of an ERROR; regression test. WhatsApp live again 18:33; check_all all pass.

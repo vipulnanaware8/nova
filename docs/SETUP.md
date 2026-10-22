@@ -275,6 +275,43 @@ phone (same Wi-Fi) go to `http://<PC address>:8765/dashboard` (shown in Accounts
 Nova account. You'll see today's time per app, what you worked on, what Nova did, automations (on/off),
 reminders and memories, plus an **Ask Nova** box.
 
+## 10c. Telegram bot, past chats, learned skills, scheduled jobs
+
+### Telegram bot (chat with Nova from anywhere)
+1. In Telegram open **@BotFather**, send `/newbot`, pick a name → it gives you a token like `123456789:AA…`.
+2. Nova › **Accounts › Telegram bot** → paste the token → **Connect**. The status line shows a 6-digit code.
+3. Send that code to your new bot in Telegram. From then on the bot answers **only your chat**
+   (anyone else gets "This Nova is private"). Disconnect forgets the token and the pairing.
+- Text, voice notes (transcribed on the PC), photos and files work; risky actions ask with ✅ Allow / ❌ Deny buttons.
+  `/stop` stops the current task. The PC must be on with Nova running.
+
+### WhatsApp (chat with Nova like a contact, official Meta API)
+1. developers.facebook.com → log in → **My Apps → Create app** → use case "Other" → type **Business** → name it Nova.
+2. In the app: **Add product → WhatsApp → Set up**. Meta gives you a free **test number**.
+3. **WhatsApp → API Setup**: copy the **Phone number ID**. Under "To", add **your own WhatsApp number** and enter the
+   code WhatsApp sends you.
+4. **App settings → Basic**: copy the **App ID** and **App secret** (Show).
+5. Permanent token: business.facebook.com → Settings → **Users → System users** → Add (Admin) → **Add assets** → your
+   app (full control) → **Generate token** → pick the app, permissions `whatsapp_business_messaging` and
+   `whatsapp_business_management`, expiry "Never" → copy. (The API Setup page's temporary token works for 24 h.)
+6. Nova › **Accounts › WhatsApp** → paste Phone number ID, App ID, your number, token, app secret → **Connect**.
+   Nova opens the secure tunnel and registers the webhook by itself. Then save the test number as a contact
+   ("Nova") and message it.
+- Nova replies only to your number. Scheduled jobs can be sent to WhatsApp within 24 h of your last message to Nova.
+
+### Scheduled jobs delivered to Telegram
+Say or type e.g. "every morning at 8 send me my calendar and the weather on Telegram" or
+"tomorrow at 7:30 send me a news summary". One-time jobs switch themselves off after running.
+
+### Past chats + memory
+Every conversation is saved on this PC (365 days) and searchable: "what did I ask about the bank last week?".
+Nova also saves lasting facts by itself. "Delete my chat history" clears it (asks first).
+Settings in `settings.json`: `chat_history`, `auto_memory`.
+
+### Learned skills
+After any task that takes several steps, Nova saves the steps that worked and reuses them next time a similar
+request comes ("what skills have you learned?", "forget learned skill 3"). Setting: `learned_skills`.
+
 ## 11. Tuning
 
 | Setting | Effect |

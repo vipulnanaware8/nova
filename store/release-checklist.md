@@ -2,11 +2,12 @@
 
 ## One-time setup
 - [ ] Google Play developer account (US $25 one-time) at https://play.google.com/console — needs identity verification
-- [ ] Choose a **permanent package name** (e.g. `com.yourname.nova`). It can never change after the first upload.
-      Set it before building: `$env:NOVA_ANDROID_PACKAGE = "com.yourname.nova"` (or edit `android.package` in `mobile/app.json`)
+- [x] Package name: **com.nova.assistant** (no published app uses it; permanent after the first upload)
 - [ ] Free Expo account; `npm install -g eas-cli`; `eas login`
-- [ ] Host `store/privacy-policy.html` at a public URL (e.g. GitHub Pages) after filling in the date and support email
-- [ ] Fill in the support email in `store/listing.md`
+- [x] Privacy policy online: https://nova-assistant-1014430.web.app/privacy.html
+- [x] Account deletion page: https://nova-assistant-1014430.web.app/delete-account.html
+- [x] In-app: ⚑ Report under every answer, Settings → Delete my account and data, Privacy policy link
+- [x] Play build has no SMS / calls / Gmail; App Check (Play Integrity) tokens sent - enforce after the first upload
 
 ## Build
 ```powershell
