@@ -421,3 +421,23 @@ def test_endpointing_gives_up_on_noise_alone():
         v._q.put(b)
     frames, started, elapsed = v._capture_utterance(None, ignore_s=0.3, max_s=15)
     assert not started and elapsed <= 5.5  # gives up after the no-speech timeout, not 15 s
+
+
+def test_gemini_strong_request_falls_back_to_strong_model_first(tmp_path, monkeypatch):
+    # regression: agent jobs on the overloaded strong model fell back to the lite model, which invented numbers
+    # (said 173 GB free when C: had 0.2 GB) and took 45 s; now another strong model is tried first
+    from google.genai import errors
+
+    calls = []
+
+    def fake(model, contents, config):
+        calls.append(model)
+        if model == "gemini-flash-latest":
+            raise errors.ServerError(503, {"error": {"code": 503, "message": "overloaded", "status": "UNAVAILABLE"}})
+        return _text_response("Done.")
+    a = _gemini_assistant(tmp_path, fake, monkeypatch)
+    a.settings.gemini_strong_model = "gemini-flash-latest"
+    a.provider.model_override = "gemini-flash-latest"
+    a.provider.add_user("x")
+    a.provider._generate(None)
+    assert calls == ["gemini-flash-latest", "gemini-3.5-flash"]

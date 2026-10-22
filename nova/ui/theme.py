@@ -125,6 +125,9 @@ QPushButton:pressed {{ background: {p['accent_soft']}; padding-top: 10px; paddin
 QPushButton#primary {{ background: {ACCENT}; border: none; color: white; font-weight: 600; }}
 QPushButton#primary:hover {{ background: #7d7aff; color: white; }}
 QPushButton#danger {{ background: {DANGER}; border: none; color: white; font-weight: 600; }}
+QPushButton#chip {{ background: {p['accent_soft']}; border: none; border-radius: 14px; padding: 5px 12px;
+    color: {p['text']}; font-size: 9pt; }}
+QPushButton#chip:hover {{ background: {p['card_hover']}; }}
 QPushButton#round[primary="true"] {{ background: {ACCENT}; border: none; color: white; }}
 QPushButton#round {{ border-radius: 20px; min-width: 40px; min-height: 40px; max-width: 40px; max-height: 40px;
                      padding: 0; font-size: 13pt; }}

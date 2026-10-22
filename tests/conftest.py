@@ -13,6 +13,9 @@ def isolated_storage(tmp_path):
     storage.set_path(tmp_path / "storage.db")
     yield
     storage.set_path(tmp_path / "unused.db")
+    from nova.agents import memory
+
+    memory.set_profile("owner")  # a guest/kid request must not leak its memory profile into the next test
 
 
 @pytest.fixture(autouse=True)
@@ -22,3 +25,12 @@ def no_smart_routing(request, monkeypatch):
         from nova.core import usage
 
         monkeypatch.setattr(usage, "pick_model", lambda settings, provider, text: None)
+
+
+@pytest.fixture(autouse=True)
+def no_prompt_enhancement(request, monkeypatch):
+    """Picture tests count web calls; the real enhancer would also use the owner's Gemini key. Own test below."""
+    if "enhance" not in request.node.name:
+        from nova.agents import images
+
+        monkeypatch.setattr(images, "enhance_prompt", lambda prompt: prompt)

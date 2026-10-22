@@ -104,13 +104,29 @@ def _unregister(st: ServerState) -> None:
     st.tools = []
 
 
+START_ATTEMPTS = 3
+RETRY_DELAY_S = 3.0
+
+
 async def _run_server(st: ServerState) -> None:
+    """Start a server; if it fails before connecting (e.g. npx hiccup on a flaky connection while
+    several plug-ins start at once), try again a couple of times."""
+    st.stop = asyncio.Event()
+    for attempt in range(1, START_ATTEMPTS + 1):
+        connected = await _run_once(st, final=attempt == START_ATTEMPTS)
+        if connected or st.stop.is_set() or st.status.startswith("needs key"):
+            return
+        await asyncio.sleep(RETRY_DELAY_S)
+
+
+async def _run_once(st: ServerState, final: bool = True) -> bool:
+    """One connection attempt. Returns True if the server connected (and has since stopped)."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     from mcp.client.streamable_http import streamable_http_client
 
-    st.stop = asyncio.Event()
     cfg = st.config
+    connected = False
     try:
         if cfg.get("url"):
             transport = streamable_http_client(cfg["url"])
@@ -131,7 +147,7 @@ async def _run_server(st: ServerState) -> None:
                     missing.append(key)
             if missing:
                 st.status = "needs key: " + ", ".join(missing)
-                return
+                return False
             if cfg.get("arg_from_secret"):
                 argv.append(env.pop(cfg["arg_from_secret"]))
             exe = shutil.which(argv[0]) or argv[0]  # finds npx.cmd, uvx.exe, ...
@@ -145,16 +161,21 @@ async def _run_server(st: ServerState) -> None:
                 st.tools = [_make_tool(st, t) for t in listed.tools]
                 register_tools()
                 st.status = f"connected ({len(st.tools)} tools)"
+                connected = True
                 log.info("MCP %s connected with %d tools", st.name, len(st.tools))
                 await st.stop.wait()
     except Exception as e:
-        log.exception("MCP server %s failed", st.name)
+        if final or connected:
+            log.exception("MCP server %s failed", st.name)
+        else:
+            log.warning("MCP server %s failed to start (%s); retrying", st.name, type(e).__name__)
         st.status = f"error: {e}"
     finally:
         _unregister(st)
         st.session = None
         if not st.status.startswith(("error", "needs key")):
             st.status = "stopped"
+    return connected
 
 
 def _make_tool(st: ServerState, t) -> Tool:

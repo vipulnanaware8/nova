@@ -22,6 +22,8 @@ class ToolResult:
     undo: dict[str, Any] | None = None
     # Optional image (PNG bytes) to show Claude, e.g. a screenshot
     image_png: bytes | None = None
+    # Files the tool made for the user (e.g. a generated picture) - shown in the chat
+    files: list[str] | None = None
 
 
 @dataclass
@@ -91,9 +93,10 @@ def tool(
 def load_all_agents() -> None:
     """Import every agent module so its tools register themselves."""
     from nova.agents import (  # noqa: F401
-        automations, clipboard, demos, files, google, interpreter, journal, knowledge, media, meetings, memory,
-        messaging, microsoft, phone, reminders, screen, skills, smarthome, system, web,
+        automations, clipboard, demos, files, google, images, interpreter, journal, knowledge, live, media, meetings, memory,
+        messaging, microsoft, phone, phone_hands, reminders, screen, skills, smartdevices, smarthome, system,
+        terminal, web,
     )
-    from nova.core import mcp_host
+    from nova.core import guardian, history, learned, mcp_host  # noqa: F401 (guardian/history/learned register tools)
 
     mcp_host.register_tools()

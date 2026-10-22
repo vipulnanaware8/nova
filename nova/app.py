@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import threading
 import time
@@ -34,6 +35,14 @@ INSTANCE_NAME = "NovaAssistantInstance"
 RESTART_CODE = 3  # tells the supervisor (nova/__main__.py) to start Nova again
 STATUS_TEXT = {"thinking": "Thinking...", "listening": "Listening...", "transcribing": "Understanding..."}
 SPOKEN_SOURCES = ("voice", "alert")
+# "live mode", "start live conversation", "let's talk live" -> Gemini Live instead of one question
+# "show HUD", "JARVIS mode", "hide the HUD" -> the full-screen status display, no model call
+HUD_WORDS = re.compile(r"^(?:hey nova[, ]*)?(?:(show|open|start|display|close|hide|exit)\s+(?:the |my )?)?"
+                       r"(hud|heads[- ]up display|status display|jarvis mode)[.! ]*$")
+# "set up my face", "learn my face", "scan my face" -> camera guard face set-up, no model call
+FACE_WORDS = re.compile(r"^(?:hey nova[, ]*)?(?:please )?(?:set ?up|setup|learn|scan|register|add|save|remember) "
+                        r"(?:my |the )?face(?: id| recognition)?[.! ]*$")
+LIVE_WORDS = re.compile(r"^(?:hey nova[, ]*)?(?:start |go |switch to |open |begin )?(?:live (?:mode|conversation|chat|talk|voice)|talk live|let'?s talk live)[.! ]*$")
 
 
 MAX_SPOKEN_CHARS = 450
@@ -99,12 +108,27 @@ class Controller(QObject):
     sig_accounts = Signal()
     sig_cloud_status = Signal(str)
     sig_error = Signal(str)
+    sig_key_result = Signal(dict)
+    sig_files = Signal(str, list)  # who ("user" / "nova"), file paths
     sig_phone_event = Signal(dict)
     sig_telegram = Signal(str)
     sig_interp_open = Signal(str, str)
     sig_interp_close = Signal()
     sig_interp_update = Signal(str, str, str)
     sig_automations_changed = Signal()
+    sig_tg_command = Signal(object, str, list)  # telegram chat id, text, attachment paths
+    sig_tg_status = Signal(str)
+    sig_wa_command = Signal(str, str, list)  # whatsapp number, text, attachment paths
+    sig_wa_status = Signal(str)
+    sig_relay_command = Signal(str, str, str)  # message id, text, origin ("web" | "phone")
+    sig_relay_status = Signal(str)
+    sig_live_text = Signal(str, str)  # who ("user" | "nova"), text
+    sig_live_state = Signal(str)
+    sig_hud = Signal(bool)  # open / close the full-screen HUD
+    sig_hud_toggle = Signal()
+    sig_face = Signal(str)  # face set-up progress / result
+    sig_home_status = Signal(str)
+    sig_gesture = Signal(str)
 
     def __init__(self, app: QApplication):
         super().__init__()
@@ -121,8 +145,12 @@ class Controller(QObject):
         self._source = "typed"
         self._lang = "en"
         self._remote: tuple[str, str] | None = None  # (phone device id, message id)
+        self._tg: int | None = None  # Telegram chat the current request came from
+        self._wa: str | None = None  # WhatsApp number the current request came from
+        self._relay_id: str | None = None  # website / phone-app request (through Firebase) being handled
         self._confirm_event = threading.Event()
         self._confirm_answer: bool | None = None
+        self._confirm_pending = False  # an Allow/Deny card is on screen (thumbs up/down can answer it)
 
         load_all_agents()
         self._build_ui()
@@ -152,6 +180,26 @@ class Controller(QObject):
         interpreter.set_controls(self.sig_interp_open.emit, self.sig_interp_close.emit)
         self.automation_engine = AutomationEngine(self._queue_automation)
         self.automation_engine.start()
+        from nova.core.telegram_bot import TelegramBot
+
+        self.tg_bot = TelegramBot(self.settings, self._tg_message, self.sig_tg_status.emit)
+        self.tg_bot.start()
+        self.window.set_tg_bot_status(self.tg_bot.status_text())
+        from nova.core.whatsapp_bot import WhatsAppBot
+
+        self.wa_bot = WhatsAppBot(self.settings, self._wa_message, self.sig_wa_status.emit)
+        self.wa_bot.start()
+        self.window.set_wa_status(self.wa_bot.status_text(), self.settings)
+        from nova.core.relay import Relay
+
+        from nova.core import relay as relay_mod
+
+        self.relay = Relay(self.settings, lambda i, t, o: self.sig_relay_command.emit(i, t, o), self.sig_relay_status.emit)
+        relay_mod.ACTIVE = self.relay
+        self.relay.start()
+        self.window.set_relay_status(self.relay.status_text(), self.relay.linked)
+        self._start_jarvis()
+        self._link_nonce: str | None = None
         from nova.agents import demos
         from nova.sync import dashboard
 
@@ -216,6 +264,9 @@ class Controller(QObject):
             ("Undo last action", self.undo),
             ("Open web dashboard", self.open_dashboard),
             ("Set up Voice ID", self.enroll_voice),
+            ("Live conversation", lambda: self.start_live()),
+            ("HUD (full screen)", lambda: self.sig_hud_toggle.emit()),
+            ("Set up my face", lambda: self._face_setup()),
         ]:
             menu.addAction(text, slot)
         self.pause_action = QAction("Pause listening", menu, checkable=True)
@@ -261,11 +312,16 @@ class Controller(QObject):
         self.quick.submitted.connect(lambda t: self.submit(t, "typed"))
         self.confirm_card.answered.connect(self._on_confirm_click)
         w.send_text.connect(lambda t: self.submit(t, "typed"))
+        w.send_message.connect(lambda t, files: self.submit(t, "typed", attachments=files))
+        self.sig_files.connect(w.add_files)
         w.mic_clicked.connect(self.talk)
         w.stop_clicked.connect(self.stop)
         w.undo_clicked.connect(self.undo)
         w.settings_saved.connect(self._save_settings)
-        w.api_key_saved.connect(self._save_key)
+        w.api_key_added.connect(self._add_key)
+        w.api_key_removed.connect(self._remove_key)
+        w.api_key_promoted.connect(self._promote_key)
+        self.sig_key_result.connect(self._key_added)
         w.google_import.connect(self._google_import)
         w.google_connect.connect(lambda: self._background(self._google_link))
         w.google_disconnect.connect(self._google_unlink)
@@ -292,33 +348,53 @@ class Controller(QObject):
         w.automation_deleted.connect(self._automation_deleted)
         w.automation_run.connect(self._automation_run_now)
         self.sig_telegram.connect(w.set_telegram_status)
+        self.sig_tg_status.connect(w.set_tg_bot_status)
+        self.sig_tg_command.connect(lambda chat, t, files: self.submit(t, "telegram", telegram=chat,
+                                                                       attachments=files or None))
+        w.tg_bot_connect.connect(lambda token: self._background(self._tg_bot_connect, token))
+        w.tg_bot_disconnect.connect(self._tg_bot_disconnect)
+        self.sig_wa_status.connect(lambda t: w.set_wa_status(t, self.settings))
+        self.sig_wa_command.connect(lambda wa, t, files: self.submit(t, "whatsapp", whatsapp=wa,
+                                                                     attachments=files or None))
+        w.wa_connect.connect(lambda values: self._background(self._wa_connect, values))
+        w.home_connect.connect(lambda values: self._background(self._home_connect, values))
+        w.wa_disconnect.connect(self._wa_disconnect)
+        self.sig_relay_status.connect(lambda t: w.set_relay_status(t, self.relay.linked))
+        self.sig_live_text.connect(lambda who, t: w.add_message(who, t, "live"))
+        self.sig_live_state.connect(self._live_state)
+        self.sig_relay_command.connect(lambda i, t, o: self.submit(t, "phone" if o == "phone" else "web", relay=i))
+        w.relay_link.connect(self._relay_link)
+        w.relay_unlink.connect(self._relay_unlink)
 
         self.app.clipboard().dataChanged.connect(self._clipboard_changed)
 
     def _init_assistant(self) -> None:
-        provider = self.settings.provider
-        key = secrets.provider_key(provider)
-        if not key:
-            # The chosen model has no key but another one does: use the one that works
-            for other in ("claude", "gemini"):
-                if other != provider and secrets.provider_key(other):
-                    log.info("No key for %s; switching to %s", provider, other)
-                    self.settings.provider = provider = other
-                    self.settings.save()
-                    key = secrets.provider_key(other)
-                    self.window.add_message("nova", f"Using {other.title()}, the AI model you saved a key for.")
-                    break
-        if not key:
+        from nova.core import aikeys
+
+        chain = aikeys.entries(self.settings)
+        self.window.set_ai_keys(self._key_rows(chain))
+        if self.settings.provider == "offline":
+            self.assistant = Assistant(self.settings, self.action_log, "local", self._confirm, self._on_event)
+            return
+        if not chain:
             self.assistant = None
             self.window.show_tab(MainWindow.TAB_SETTINGS)
-            name = "Gemini" if provider == "gemini" else "Anthropic"
             self.window.add_message(
-                "nova",
-                f"Welcome! Paste your {name} API key in Settings to get started"
-                + (" (console.anthropic.com)." if provider == "claude" else " (aistudio.google.com)."),
-            )
+                "nova", "Welcome! Paste an API key from any AI company (OpenAI, Claude, Gemini, Groq, NVIDIA, "
+                        "OpenRouter, Grok, DeepSeek, Mistral...) in Settings > AI keys to get started.")
             return
-        self.assistant = Assistant(self.settings, self.action_log, key, self._confirm, self._on_event)
+        if self.settings.provider != chain[0]["provider"]:
+            self.settings.provider = chain[0]["provider"]
+            self.settings.save()
+        self.assistant = Assistant(self.settings, self.action_log, chain[0]["key"], self._confirm, self._on_event,
+                                   chain=chain)
+
+    @staticmethod
+    def _key_rows(chain: list[dict]) -> list[dict]:
+        from nova.core import aikeys
+
+        return [{"provider": e["provider"], "name": aikeys.SPECS[e["provider"]].name, "model": e["model"],
+                 "masked": aikeys.mask(e["key"])} for e in chain]
 
     def _register_hotkeys(self) -> None:
         import keyboard
@@ -328,6 +404,7 @@ class Controller(QObject):
             (self.settings.hotkey_talk, self.sig_hotkey_talk),
             (self.settings.hotkey_stop, self.sig_stop),
             (self.settings.hotkey_teach_stop, self.sig_teach_stop),
+            (self.settings.hotkey_hud, self.sig_hud_toggle),
         ]:
             try:
                 keyboard.add_hotkey(hotkey, signal.emit)
@@ -431,6 +508,8 @@ class Controller(QObject):
 
         demos.stop_replay()
         """Kill switch: cancel the model, any tool chain, confirmation and speech."""
+        if getattr(self, "live", None) is not None and self.live.running:
+            self.live.stop()
         was_busy = bool(self.assistant and self.assistant.busy)
         self._gen += 1
         if self.assistant:
@@ -451,8 +530,19 @@ class Controller(QObject):
         self.sig_notify.emit(message)
 
     def submit(self, text: str, source: str, lang: str = "en", echo: bool = True,
-               remote: tuple[str, str] | None = None, guest: bool = False, speaker: dict | None = None) -> None:
+               remote: tuple[str, str] | None = None, guest: bool = False, speaker: dict | None = None,
+               attachments: list[str] | None = None, telegram: int | None = None,
+               whatsapp: str | None = None, relay: str | None = None) -> None:
         if self.assistant is None:
+            if relay is not None:
+                self.relay.reply(relay, "Nova on the PC isn't set up yet (no AI key).")
+                return
+            if telegram is not None:
+                self.tg_bot.send(telegram, "Nova on the PC isn't set up yet (no AI key).")
+                return
+            if whatsapp is not None:
+                self.wa_bot.send(whatsapp, "Nova on the PC isn't set up yet (no AI key).")
+                return
             if remote and self.sync:
                 self.sync.send_result(remote[0], remote[1], "Nova on the PC isn't set up yet (no AI key).")
                 return
@@ -462,17 +552,34 @@ class Controller(QObject):
             if self.settings.tts_enabled:
                 self._background(self.tts.speak, message, "en")  # say it, don't fail silently
             return
+        if FACE_WORDS.match(text.strip().lower()) and not (remote or telegram or whatsapp or relay):
+            self.window.add_message("user", text)
+            self._face_setup()
+            return
+        hud = HUD_WORDS.match(text.strip().lower())
+        if hud and not (remote or telegram or whatsapp or relay):
+            self.sig_hud.emit(hud.group(1) not in ("close", "hide", "exit"))
+            return
+        if LIVE_WORDS.match(text.strip().lower()) and not (remote or telegram or whatsapp or relay):
+            self.start_live()
+            return
         self.stop(silent=True)
         self._gen += 1
         gen = self._gen
-        self._source, self._lang, self._remote = source, lang, remote
+        self._source, self._lang, self._remote, self._tg, self._wa = source, lang, remote, telegram, whatsapp
+        self._relay_id = relay
+        self._relay_agents: list[str] = []
         if echo:
             kind = (speaker or {}).get("kind")
             tag = "  (guest voice)" if guest or kind == "guest" else \
                 f"  ({speaker['name']})" if kind in ("adult", "kid") and speaker.get("name") else ""
-            self.sig_user.emit(text + tag, source)
+            if text or not attachments:
+                self.sig_user.emit(text + tag, source)
+            if attachments:
+                self.sig_files.emit("user", list(attachments))
         self.sig_step.emit("reset", None)
-        threading.Thread(target=self._work, args=(gen, text, source, lang, remote, guest, speaker), daemon=True).start()
+        threading.Thread(target=self._work, args=(gen, text, source, lang, remote, guest, speaker, attachments,
+                                                 telegram, whatsapp, relay), daemon=True).start()
 
     def finish_google_login(self, id_token: str) -> None:
         """After the desktop Google login, also sign this PC in to Nova Sync (phone link, web page)."""
@@ -515,6 +622,9 @@ class Controller(QObject):
         self.stop(silent=True)
         self.proactive.stop()
         self.automation_engine.stop()
+        self.tg_bot.stop()
+        self.wa_bot.stop()
+        self.relay.stop()
         self.activity.stop()
         mcp_host.stop_all()
         if self.sync:
@@ -527,13 +637,22 @@ class Controller(QObject):
     # ----------------------------------------------------------- worker thread
 
     def _work(self, gen: int, text: str, source: str, lang: str, remote, guest: bool = False,
-              speaker: dict | None = None) -> None:
+              speaker: dict | None = None, attachments: list[str] | None = None,
+              telegram: int | None = None, whatsapp: str | None = None, relay: str | None = None) -> None:
         if source in SPOKEN_SOURCES:
             self.sig_orb.emit("thinking")
-        reply = self.assistant.handle(text, source, guest=guest, speaker=speaker)
+        if attachments:
+            self.sig_status.emit(f"Reading {len(attachments)} file(s)...")
+        reply = self.assistant.handle(text, source, guest=guest, speaker=speaker, attachments=attachments)
         self.sig_step.emit("end", None)
         if remote and self.sync:
             self.sync.send_result(remote[0], remote[1], reply or "Stopped.")
+        if telegram is not None:
+            self.tg_bot.send(telegram, reply or "Stopped.")
+        if whatsapp is not None:
+            self.wa_bot.send(whatsapp, reply or "Stopped.")
+        if relay is not None:
+            self.relay.reply(relay, reply or "Stopped.", list(getattr(self, "_relay_agents", [])))
         if gen != self._gen:
             return  # superseded or stopped
         if not reply:
@@ -792,6 +911,13 @@ class Controller(QObject):
         return self.settings.proactive_voice and not in_quiet_hours(self.settings.quiet_hours)
 
     def _on_event(self, kind: str, data) -> None:
+        if kind == "tool" and self._relay_id is not None:
+            from nova.ui.taskboard import step_label
+
+            agent = str(data.get("agent", "")).replace("_", " ").title()
+            if agent and agent not in self._relay_agents:
+                self._relay_agents.append(agent)
+            self.relay.progress(self._relay_id, step_label(data["name"]) + "…")
         if kind == "thinking":
             self.sig_status.emit("Thinking...")
         elif kind == "tool":
@@ -801,6 +927,21 @@ class Controller(QObject):
             self.sig_step.emit("done", data["ok"])
         elif kind == "offline":
             self.sig_status.emit("No internet - using the offline model...")
+        elif kind == "research":
+            self.sig_status.emit(f"Deep Research: {data}")
+            if self._relay_id is not None:
+                self.relay.progress(self._relay_id, f"Deep Research: {data}")
+        elif kind == "file":
+            self.sig_files.emit("nova", [data["path"]])
+            if self._tg is not None:
+                self.tg_bot.send_file(self._tg, data["path"])
+            if self._wa is not None:
+                self.wa_bot.send_file(self._wa, data["path"])
+        elif kind == "provider_switch":
+            from nova.core import aikeys
+
+            self.sig_status.emit(f"{aikeys.SPECS[data['from']].name} isn't working - switching to "
+                                 f"{aikeys.SPECS[data['to']].name}...")
         elif kind == "computer":
             self.sig_status.emit(f"Controlling the PC: {data.replace('_', ' ')}...  (Ctrl+Alt+X to stop)")
             self.sig_orb.emit("controlling")
@@ -810,12 +951,22 @@ class Controller(QObject):
         if self._remote and self.sync:
             # Command came from the phone: ask there, where the user is
             return self.sync.ask_phone(self._remote[0], question)
+        if self._tg is not None:
+            return self.tg_bot.ask(self._tg, question)
+        if self._wa is not None:
+            return self.wa_bot.ask(self._wa, question)
+        if self._relay_id is not None:
+            return self.relay.ask(self._relay_id, question)
         self._confirm_event.clear()
         self._confirm_answer = None
         self.sig_confirm.emit(question)
         if self._source == "voice" and self.voice is not None:
             threading.Thread(target=self._voice_confirm, args=(question,), daemon=True).start()
-        self._confirm_event.wait(90)
+        self._confirm_pending = True
+        try:
+            self._confirm_event.wait(90)
+        finally:
+            self._confirm_pending = False
         self.sig_confirm_hide.emit()
         self.sig_orb.emit("thinking" if self._source in SPOKEN_SOURCES else "hidden")
         return bool(self._confirm_answer)
@@ -944,6 +1095,17 @@ class Controller(QObject):
         reply = self.assistant.handle(prompt, "automation") or "Stopped."
         mark_run(automation["id"], reply)
         speak = bool(automation["speak"]) and self.proactive_voice_ok()
+        if automation.get("deliver") == "telegram":
+            if self.tg_bot.send_owner(f"⚙ {automation['name']}\n{reply}"):
+                speak = False
+            else:
+                reply += "  (Couldn't send it to Telegram: connect the Telegram bot in Accounts.)"
+        elif automation.get("deliver") == "whatsapp":
+            if self.wa_bot.send_owner(f"⚙ {automation['name']}\n{reply}"):
+                speak = False
+            else:
+                reply += ("  (Couldn't send it to WhatsApp: connect it in Accounts, and message Nova once a day - "
+                          "WhatsApp only lets businesses message you within 24 h of your last message.)")
         self.sig_alert.emit(f"⚙ {automation['name']}: {reply}", speak)
         self.sig_automations_changed.emit()
 
@@ -1091,6 +1253,381 @@ class Controller(QObject):
         self.window.add_message("nova", f"{entry['title']} plug-in added — connecting (first start can take a minute).")
 
     # ----------------------------------------------------------------- telegram
+
+    # ----------------------------------------------------------- telegram bot
+
+    # ------------------------------------------------ live conversation (voice)
+
+    def start_live(self) -> None:
+        """Gemini Live: stream the mic to a native-audio model and play its voice; interrupt any time."""
+        from nova import secrets as _secrets
+        from nova.core import aikeys
+        from nova.voice.live import LiveConversation
+
+        if getattr(self, "live", None) is not None and self.live.running:
+            self.live.stop()
+            return
+        key = next((e["key"] for e in aikeys.entries(self.settings) if e["provider"] == "gemini"), None) \
+            or _secrets.get_gemini_key()
+        if self.assistant is None or not key:
+            self.window.add_message("nova", "Live conversation needs a Gemini key (Settings › AI keys).")
+            return
+        self.stop(silent=True)
+        self._live_paused_voice = self.voice is not None
+        if self.voice is not None:
+            self.voice.shutdown()  # one microphone user at a time
+            self.voice = None
+        self.live = LiveConversation(key, self.assistant, self.settings.assistant_name,
+                                     on_text=self.sig_live_text.emit, on_state=self.sig_live_state.emit,
+                                     on_level=self.sig_level.emit)
+        self.live.start()
+        self.window.add_message("nova", "🎙️ Live conversation started — just talk. Say \"stop live mode\" or press "
+                                        "Ctrl+Alt+X to end.")
+
+    def _live_state(self, state: str) -> None:
+        if state == "live":
+            self._set_orb("listening")
+            self._set_status(f"Live conversation ({self.live.model}) - talk any time, interrupt whenever you like")
+        elif state.startswith("tool:"):
+            from nova.ui.taskboard import step_label
+
+            self._set_status(step_label(state[5:]) + "…")
+        elif state == "ended":
+            self._set_orb("hidden")
+            self._set_status("")
+            self.window.add_message("nova", "Live conversation ended.")
+            if getattr(self, "_live_paused_voice", False):
+                threading.Thread(target=self._start_voice, name="voice-init", daemon=True).start()
+
+    # ------------------------------------------- JARVIS: guardian, camera guard, HUD
+
+    def _start_jarvis(self) -> None:
+        from nova.core import guardian, sentry
+        from nova.ui.hud import Feeds, HudOverlay, HudWidget, Stats
+
+        self.guardian = guardian.Guardian(self.settings, self.sig_alert.emit, send_phone=self._send_phone)
+        guardian.ACTIVE = self.guardian
+        self.guardian.start()
+        self.sentry = sentry.Sentry(self.settings, self.sig_alert.emit,
+                                    send_photo=lambda caption, path: self._send_phone(caption, photo=path),
+                                    greet=self._greet)
+        sentry.ACTIVE = self.sentry
+        self.sentry.start()
+        self.hud_stats, self.hud_feeds = Stats(), Feeds()
+        self.hud = HudOverlay(self.hud_stats, self.hud_feeds, self._hud_info, lambda: self.tts.level,
+                              lambda: self.settings.assistant_name)
+        self.hud_widget = HudWidget(self.hud_stats, self._hud_info)
+        self.hud_widget.open_full.connect(self.hud.open_hud)
+        self.hud_widget.hidden_by_user.connect(self._hud_widget_hidden)
+        self.hud_widget.setVisible(self.settings.hud_widget)
+        self.sig_hud.connect(lambda on: self.hud.open_hud() if on else self.hud.close_hud())
+        self.sig_hud_toggle.connect(self.hud.toggle)
+        guardian.HUD = self.sig_hud.emit
+        self.sig_face.connect(self._face_ui)
+        self.sig_home_status.connect(self.window.set_home_status)
+        from nova.core import gestures
+
+        self._media = (0.0, False)  # (checked at, something playing)
+        self._gesture_paused_until = 0.0  # a gesture paused the music: keep watching so a gesture can resume it
+        self.sig_gesture.connect(self._on_gesture)
+        self.gestures = gestures.GestureWatcher(self.settings, self._gesture_active, self.sig_gesture.emit,
+                                                camera_busy=lambda busy: setattr(self.sentry, "paused", busy))
+        self.gestures.start()
+        from nova.agents import smartdevices
+
+        if smartdevices.configured():
+            self._background(lambda: self.sig_home_status.emit(smartdevices.test_connection()))
+        self.window.face_setup.connect(self._face_setup)
+        self.window.face_forget.connect(self._face_forget)
+        self.window.set_face_status(self._face_status())
+
+    def _gesture_active(self) -> bool:
+        """Gesture thread: is watching the camera useful right now?"""
+        from nova.core import gestures
+
+        now = time.monotonic()
+        if self._confirm_pending or self.tts.speaking or now < self._gesture_paused_until:
+            return True
+        if now - self._media[0] > 2:
+            try:
+                playing = gestures.media_playing()
+            except Exception:
+                playing = False
+            self._media = (now, playing)
+        return self._media[1]
+
+    def _on_gesture(self, gesture: str) -> None:
+        from nova.core import gestures
+
+        if gesture in ("thumbs_up", "thumbs_down") and self._confirm_pending:
+            self._set_status("👍 Allowed" if gesture == "thumbs_up" else "👎 Denied")
+            self._on_confirm_click(gesture == "thumbs_up")
+        elif gesture == "palm" and (self.tts.speaking or (self.assistant and self.assistant.busy)):
+            self.stop()
+            self._set_status("✋ Stopped")
+        elif gesture in ("wave", "palm") and (self._media[1] or time.monotonic() < self._gesture_paused_until):
+            resume = not self._media[1]
+            gestures.play_pause()
+            # paused by a gesture: keep the camera on a minute so the same gesture can start it again
+            self._gesture_paused_until = 0.0 if resume else time.monotonic() + 60
+            self._media = (time.monotonic(), resume)
+            self._set_status("▶ Playing" if resume else "⏸ Paused — show your palm again to resume")
+
+    def _home_connect(self, values: dict) -> None:
+        """Accounts › Smart home: save the details (secrets to Credential Manager) and count the devices."""
+        from nova import secrets as _secrets
+        from nova.agents import smartdevices
+
+        self.settings.tuya_region = values["tuya_region"]
+        self.settings.tuya_access_id = values["tuya_access_id"]
+        self.settings.ha_url = values["ha_url"]
+        self.settings.save()
+        if values["tuya_secret"]:
+            _secrets.set(smartdevices.TUYA_SECRET, values["tuya_secret"])
+        if values["ha_token"]:
+            _secrets.set(smartdevices.HA_TOKEN, values["ha_token"])
+        status = smartdevices.test_connection()
+        log.info("smart home: %s", status.replace("\n", " | "))
+        self.sig_home_status.emit(status)
+
+    def _send_phone(self, text: str, photo: str | None = None) -> bool:
+        """Serious alerts to every connected chat (WhatsApp, Telegram). True if one got it."""
+        from nova.core.whatsapp_bot import digits
+
+        sent = False
+        if self.wa_bot.send_owner(text):
+            sent = True
+            if photo:
+                self.wa_bot.send_file(digits(self.settings.whatsapp_owner), photo)
+        if self.tg_bot.send_owner(text):
+            sent = True
+            if photo:
+                self.tg_bot.send_file(self.settings.telegram_bot_chat_id, photo)
+        return sent
+
+    def _greet(self) -> str:
+        who = self.settings.user_title.strip() or self.settings.user_name.strip()
+        hour = time.localtime().tm_hour
+        hello = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
+        text = f"{hello}{', ' + who if who else ''}. Welcome back."
+        missed = [t for at, t in self.guardian.alerts if time.time() - at < 3 * 3600]
+        if missed:
+            text += f" While you were away: {missed[-1]}"
+        return text
+
+    def _hud_info(self) -> dict:
+        from nova.agents.reminders import list_reminders
+
+        reminders = [ln.split(" ", 1)[-1] for ln in list_reminders().text.splitlines() if ln.startswith("#")]
+        return {"internet": self.guardian.online, "camera": self.sentry.status_text(),
+                "alerts": [t for at, t in self.guardian.alerts if time.time() - at < 24 * 3600][-3:],
+                "reminders": reminders[:3],
+                "provider": self.assistant.provider.name if self.assistant else "not set up"}
+
+    def _hud_widget_hidden(self) -> None:
+        self.settings.hud_widget = False
+        self.settings.save()
+        self.window.f_hud_widget.setChecked(False)
+
+    def _face_status(self) -> str:
+        from nova.core import sentry
+
+        if not sentry.models_ready():
+            return "Face models missing (%APPDATA%\\Nova\\models)."
+        return ("Your face is set up — strangers trigger intruder alerts." if sentry.enrolled()
+                else "Not set up: presence works with any face; set up your face for intruder alerts.")
+
+    def _face_setup(self) -> None:
+        from nova.core import sentry
+
+        def work():
+            self.sentry.paused = True
+            try:
+                self.sig_face.emit("Look at the camera for a few seconds…")
+                self.sig_alert.emit("Setting up your face: look at the camera for about 8 seconds and turn your "
+                                    "head a little.", True)
+                n = sentry.enroll(progress=self.sig_face.emit)
+                self.sentry.reload()
+                self.sig_face.emit(f"done:Got your face ({n} samples). I'll know it's you from now on.")
+            except Exception as e:
+                log.warning("face set-up failed: %s", e)
+                self.sig_face.emit(f"done:{e}")
+            finally:
+                self.sentry.paused = False
+        self._background(work)
+
+    def _face_forget(self) -> None:
+        from nova.core import sentry
+
+        sentry.forget()
+        self.sentry.reload()
+        self.window.set_face_status(self._face_status())
+        self.window.add_message("nova", "I've forgotten your face.")
+
+    def _face_ui(self, text: str) -> None:
+        if text.startswith("done:"):
+            self.window.add_message("nova", text[5:])
+            self.window.set_face_status(self._face_status())
+        else:
+            self.window.set_face_status(text)
+
+    # ------------------------------------------------- one brain everywhere (relay)
+
+    def _relay_link(self) -> None:
+        """Opens the login page; when the owner signs in there, this PC answers their website and phone app."""
+        import webbrowser
+
+        from nova.sync import host, login_page
+
+        if not self.settings.firebase_config:
+            self.window.set_relay_status("Firebase login isn't set up on this PC.", False)
+            return
+        host.start()
+        self._link_nonce = login_page.begin_desktop_login()
+        webbrowser.open(f"http://localhost:{host.PORT}/login?desktop={self._link_nonce}")
+        self.window.set_relay_status("Log in in the browser window with the same account you use on the phone and website…",
+                                     False)
+        self._link_tries = 0
+        from PySide6.QtCore import QTimer
+
+        self._link_timer = QTimer(self, interval=1000)
+        self._link_timer.timeout.connect(self._relay_link_poll)
+        self._link_timer.start()
+
+    def _relay_link_poll(self) -> None:
+        from nova.sync import login_page
+
+        self._link_tries += 1
+        result = login_page.desktop_result(self._link_nonce) if self._link_nonce else None
+        if result is None and self._link_tries < 600:
+            return
+        self._link_timer.stop()
+        if not result or not result.get("refresh_token"):
+            self.window.set_relay_status("Linking didn't finish. Try again.", False)
+            return
+        self.relay.stop()
+        self.relay.link(result["uid"], result.get("email", ""), result["refresh_token"])
+        self.relay.start()
+        self.window.set_relay_status(self.relay.status_text(), True)
+
+    def _relay_unlink(self) -> None:
+        self.relay.unlink()
+        self.window.set_relay_status(self.relay.status_text(), False)
+
+    def _wa_message(self, wa: str, text: str, files: list[str], voice: bool) -> None:
+        """From the WhatsApp webhook thread: a message from the owner's number."""
+        if text == "/stop":
+            self.sig_stop.emit()
+            return
+        if voice:
+            heard = self._transcribe_note(files[0], lambda m: self.wa_bot.send(wa, m))
+            if heard is None:
+                return
+            self.wa_bot.send(wa, f"🎤 {heard}")
+            text, files = heard, []
+        self.sig_wa_command.emit(wa, text, files)
+
+    def _transcribe_note(self, path: str, reply) -> str | None:
+        from nova.voice.stt import decode_file, shared
+
+        try:
+            heard, _lang = shared(self.settings.stt_model, self.settings.stt_language).transcribe(decode_file(path))
+        except Exception as e:
+            log.exception("voice note transcription failed")
+            reply(f"Sorry, I couldn't understand that voice note ({type(e).__name__}).")
+            return None
+        if not heard.strip():
+            reply("I didn't catch anything in that voice note.")
+            return None
+        return heard
+
+    def _wa_connect(self, values: dict) -> None:
+        from nova import secrets
+        from nova.core.whatsapp_bot import SECRET_NAME, TOKEN_NAME, WhatsAppError, digits
+
+        s = self.settings
+        s.whatsapp_phone_number_id = values["phone_number_id"].strip()
+        s.whatsapp_app_id = values["app_id"].strip()
+        s.whatsapp_owner = digits(values["owner"])
+        if values.get("token"):
+            secrets.set(TOKEN_NAME, values["token"].strip())
+        if values.get("app_secret"):
+            secrets.set(SECRET_NAME, values["app_secret"].strip())
+        s.save()
+        if not self.wa_bot.configured:
+            self.sig_wa_status.emit("Fill in every field (token and app secret too).")
+            return
+        try:
+            number = self.wa_bot.check()
+        except WhatsAppError as e:
+            self.sig_wa_status.emit(f"Meta didn't accept these details ({e})")
+            return
+        self.sig_wa_status.emit(f"Details OK (Nova's number {number}). Starting…")
+        self.wa_bot.stop()
+        self.wa_bot.start()
+
+    def _wa_disconnect(self) -> None:
+        from nova import secrets
+        from nova.core.whatsapp_bot import SECRET_NAME, TOKEN_NAME
+
+        self.wa_bot.stop()
+        secrets.delete(TOKEN_NAME)
+        secrets.delete(SECRET_NAME)
+        self.settings.whatsapp_owner = ""
+        self.settings.save()
+        self.window.set_wa_status(self.wa_bot.status_text(), self.settings)
+
+    def _tg_message(self, chat: int, text: str, files: list[str], voice: bool) -> None:
+        """From the bot thread: a message from the paired owner."""
+        if text == "/stop":
+            self.sig_stop.emit()
+            return
+        if voice:
+            from nova.voice.stt import decode_file, shared
+
+            try:
+                heard, _lang = shared(self.settings.stt_model, self.settings.stt_language).transcribe(
+                    decode_file(files[0]))
+            except Exception as e:
+                log.exception("telegram voice note transcription failed")
+                self.tg_bot.send(chat, f"Sorry, I couldn't understand that voice note ({type(e).__name__}).")
+                return
+            if not heard.strip():
+                self.tg_bot.send(chat, "I didn't catch anything in that voice note.")
+                return
+            self.tg_bot.send(chat, f"🎤 {heard}")
+            text, files = heard, []
+        self.sig_tg_command.emit(chat, text, files)
+
+    def _tg_bot_connect(self, token: str) -> None:
+        from nova import secrets
+        from nova.core.telegram_bot import TOKEN_NAME, TelegramError
+
+        try:
+            name = self.tg_bot.check_token(token)
+        except TelegramError as e:
+            self.sig_tg_status.emit(f"Telegram didn't accept that token ({e})")
+            return
+        secrets.set(TOKEN_NAME, token.strip())
+        self.tg_bot.stop()
+        deadline = time.monotonic() + 50
+        while self.tg_bot.running and time.monotonic() < deadline:  # the old poll ends within its 30 s wait
+            time.sleep(0.5)
+        self.tg_bot.username = name
+        self.tg_bot.start(token)
+        self.sig_tg_status.emit(self.tg_bot.status_text())
+
+    def _tg_bot_disconnect(self) -> None:
+        from nova import secrets
+        from nova.core.telegram_bot import TOKEN_NAME
+
+        self.tg_bot.stop()
+        self.tg_bot.token = ""
+        secrets.delete(TOKEN_NAME)
+        self.settings.telegram_bot_chat_id = 0
+        self.settings.telegram_bot_owner = ""
+        self.settings.save()
+        self.window.set_tg_bot_status(self.tg_bot.status_text())
 
     def _telegram_send_code(self, api_id: str, api_hash: str, phone: str) -> None:
         from nova.accounts import telegram_account as tg
@@ -1290,19 +1827,54 @@ class Controller(QObject):
             threading.Thread(target=self._start_voice, daemon=True).start()
             self.tray.setToolTip("Nova - say \"Hey Nova\"")
 
-    def _save_key(self, provider: str, key: str) -> None:
-        secrets.set(secrets.GEMINI if provider == "gemini" else secrets.ANTHROPIC, key)
-        name = "Gemini" if provider == "gemini" else "Anthropic"
-        if provider == self.settings.provider:
-            self._init_assistant()
-            self.window.populate_permissions()
-            self.window.add_message("nova", f"{name} key saved. I'm ready - try \"what can you do?\"")
-            self.window.show_tab(MainWindow.TAB_CHAT)
-        else:
-            self.window.add_message("nova", f"{name} key saved. Choose {name} as the AI model to use it.")
+    def _add_key(self, key: str) -> None:
+        """Settings > AI keys > Connect: identify the key online (worker thread), then use it first."""
+        from nova.core import aikeys
+
+        def work():
+            try:
+                added = aikeys.add(self.settings, key)
+            except aikeys.KeyError_ as e:
+                self.sig_key_result.emit({"error": str(e)})
+            except Exception as e:
+                log.exception("adding AI key failed")
+                self.sig_key_result.emit({"error": f"Couldn't check the key ({type(e).__name__})."})
+            else:
+                self.sig_key_result.emit(added)
+
+        self._background(work)
+
+    def _key_added(self, result: dict) -> None:
+        if result.get("error"):
+            self.window.key_status(result["error"])
+            return
+        self._init_assistant()
+        self.window.populate_permissions()
+        model = f" ({result['model']})" if result.get("model") else ""
+        self.window.key_status(f"Connected to {result['name']}{model}.")
+        self.window.add_message("nova", f"{result['name']} connected{model}. I'm ready - try \"what can you do?\"")
+
+    def _remove_key(self, provider: str) -> None:
+        from nova.core import aikeys
+
+        aikeys.remove(self.settings, provider)
+        self._init_assistant()
+
+    def _promote_key(self, provider: str) -> None:
+        from nova.core import aikeys
+
+        aikeys.promote(self.settings, provider)
+        self._init_assistant()
+        self.window.add_message("nova", f"Now using {aikeys.SPECS[provider].name} first.")
 
     def _save_settings(self, values: dict) -> None:
         autostart.set_enabled(values.pop("_autostart"))
+        if values.get("provider") == "auto":  # online: the first saved AI key
+            from nova.core import aikeys
+
+            chain = aikeys.entries(self.settings)
+            values["provider"] = chain[0]["provider"] if chain else (
+                self.settings.provider if self.settings.provider != "offline" else "gemini")
         provider_changed = values.get("provider") != self.settings.provider
         name = values.get("assistant_name", self.settings.assistant_name).strip() or "Nova"
         if name.lower() != self.settings.assistant_name.lower():
@@ -1311,6 +1883,8 @@ class Controller(QObject):
         for k, v in values.items():
             setattr(self.settings, k, v)
         self.tts.voices = dict(self.settings.tts_voices)
+        if hasattr(self, "hud_widget"):
+            self.hud_widget.setVisible(self.settings.hud_widget)
         self._refresh_usage()
         self.settings.save()
         if provider_changed:
@@ -1367,6 +1941,11 @@ def run() -> int:
         if not settings.user_name and login_info.get("name"):
             settings.user_name = login_info["name"].split()[0]
         settings.save()
+        if login_info.get("uid") and login_info.get("refresh_token"):
+            from nova.core.relay import Relay
+
+            Relay(settings, lambda *a: None).link(login_info["uid"], login_info.get("email", ""),
+                                                  login_info["refresh_token"])
         if login_info.get("token"):
             # the login also signs this PC in to Nova Sync (phone link, web page)
             from nova import secrets as _secrets
@@ -1378,6 +1957,16 @@ def run() -> int:
                 _sync._register_device(settings, login_info["token"])
             except Exception:
                 log.exception("Nova Sync sign-in after login failed")
+
+    # After sign-in: "Connect your AI" (paste a key from any AI company) if no key is saved yet
+    from nova.core import aikeys
+
+    if not aikeys.entries(settings) and (login_info or not settings.ai_key_prompt_done):
+        from nova.ui.keydialog import KeyDialog
+
+        KeyDialog(settings, dark=theme.resolve(settings.theme) == "dark").exec()
+        settings.ai_key_prompt_done = True
+        settings.save()
 
     controller = Controller(app)
     server.newConnection.connect(lambda: (server.nextPendingConnection(), controller.show_window()))

@@ -11,7 +11,7 @@ from typing import Callable
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
+    QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -147,6 +147,190 @@ class ChatView(QScrollArea):
         timer.timeout.connect(tick)
         timer.start(28)
 
+    def add_files(self, who: str, paths: list[str]) -> None:
+        """Attached files (user) or created files (Nova): picture previews + file names, click to open."""
+        mine = who == "user"
+        bubble = QFrame(objectName="bubbleUser" if mine else "bubbleNova")
+        b = QVBoxLayout(bubble)
+        b.setContentsMargins(10, 10, 10, 10)
+        b.setSpacing(6)
+        for path in paths:
+            b.addWidget(FileTile(path, big=not mine))
+        bubble.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        holder = QWidget()
+        col = QVBoxLayout(holder)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.addWidget(bubble, 0, Qt.AlignmentFlag.AlignRight if mine else Qt.AlignmentFlag.AlignLeft)
+        self.box.insertWidget(self.box.count() - 1, holder)
+        fade_in_child(holder)
+
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+
+
+def file_icon(path: str) -> str:
+    from pathlib import Path
+
+    ext = Path(path).suffix.lower()
+    for icon, exts in (("🖼️", IMAGE_SUFFIXES | {".heic", ".tif", ".tiff"}), ("📕", {".pdf"}),
+                       ("📝", {".docx", ".doc", ".odt", ".rtf", ".txt", ".md"}),
+                       ("📊", {".xlsx", ".xls", ".csv", ".ods", ".tsv"}), ("📽️", {".pptx", ".ppt", ".odp"}),
+                       ("🎵", {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus"}),
+                       ("🎬", {".mp4", ".mov", ".avi", ".mkv", ".webm"})):
+        if ext in exts:
+            return icon
+    return "📄"
+
+
+class FileTile(QWidget):
+    """A picture preview (or icon + name) that opens the file when clicked."""
+
+    def __init__(self, path: str, big: bool = False):
+        super().__init__()
+        from pathlib import Path
+
+        from PySide6.QtGui import QPixmap
+
+        self.path = path
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(f"{path}\nClick to open")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        p = Path(path)
+        pix = QPixmap(path) if p.suffix.lower() in IMAGE_SUFFIXES else QPixmap()
+        if not pix.isNull():
+            side = 380 if big else 200
+            img = QLabel()
+            img.setPixmap(pix.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio,
+                                     Qt.TransformationMode.SmoothTransformation))
+            lay.addWidget(img)
+        size = p.stat().st_size if p.exists() else 0
+        name = QLabel(f"{file_icon(path)}  {p.name}" + (f"   · {size / 1024 / 1024:.1f} MB" if size > 1_000_000
+                                                          else f"   · {size // 1024 or 1} KB" if size else ""))
+        name.setObjectName("bubbleMeta")
+        lay.addWidget(name)
+        if big:
+            folder = QPushButton("Show in folder")
+            folder.setCursor(Qt.CursorShape.PointingHandCursor)
+            folder.clicked.connect(self._show_in_folder)
+            lay.addWidget(folder, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def mouseReleaseEvent(self, _e) -> None:
+        import os
+
+        try:
+            os.startfile(self.path)  # noqa: S606 - opens with the user's default app
+        except OSError:
+            pass
+
+    def _show_in_folder(self) -> None:
+        import subprocess
+
+        subprocess.Popen(["explorer", "/select,", self.path])  # noqa: S603,S607
+
+
+class ChatInput(QLineEdit):
+    """Chat line that also accepts pasted files and pictures (Ctrl+V)."""
+
+    files_pasted = Signal(list)
+
+    def keyPressEvent(self, e) -> None:
+        from PySide6.QtGui import QKeySequence
+        from PySide6.QtWidgets import QApplication
+
+        if e.matches(QKeySequence.StandardKey.Paste):
+            mime = QApplication.clipboard().mimeData()
+            files = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()] if mime.hasUrls() else []
+            if files:
+                self.files_pasted.emit(files)
+                return
+            if mime.hasImage() and not mime.hasText():
+                self.files_pasted.emit([save_pasted_image(mime.imageData())])
+                return
+        super().keyPressEvent(e)
+
+
+def save_pasted_image(image) -> str:
+    """Pasted screenshots become a PNG in %APPDATA%\\Nova\\attachments."""
+    from nova.config import APP_DIR
+
+    folder = APP_DIR / "attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"pasted_{time.strftime('%Y%m%d_%H%M%S')}.png"
+    image.save(str(path), "PNG")
+    return str(path)
+
+
+class DropArea(QWidget):
+    """A page that accepts files dragged in from Explorer."""
+
+    files_dropped = Signal(list)
+
+    def __init__(self):
+        super().__init__()
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, e) -> None:
+        if e.mimeData().hasUrls() or e.mimeData().hasImage():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:
+        mime = e.mimeData()
+        files = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
+        if not files and mime.hasImage():
+            files = [save_pasted_image(mime.imageData())]
+        if files:
+            self.files_dropped.emit(files)
+            e.acceptProposedAction()
+
+
+class AttachmentBar(QWidget):
+    """Chips for the files waiting to be sent with the next message (× removes one)."""
+
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.files: list[str] = []
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(4, 0, 4, 0)
+        self.row.setSpacing(6)
+        self.row.addStretch()
+        self.setVisible(False)
+
+    def add(self, paths: list[str]) -> None:
+        from pathlib import Path
+
+        for p in paths:
+            if Path(p).is_file() and p not in self.files:
+                self.files.append(p)
+        self._rebuild()
+
+    def take(self) -> list[str]:
+        files, self.files = self.files, []
+        self._rebuild()
+        return files
+
+    def _rebuild(self) -> None:
+        from pathlib import Path
+
+        while self.row.count() > 1:
+            w = self.row.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        for p in self.files:
+            chip = QPushButton(f"{file_icon(p)} {Path(p).name[:28]}   ✕", objectName="chip")
+            chip.setToolTip(f"{p}\nClick to remove")
+            chip.clicked.connect(lambda _=False, path=p: self._remove(path))
+            self.row.insertWidget(self.row.count() - 1, chip)
+        self.setVisible(bool(self.files))
+        self.changed.emit()
+
+    def _remove(self, path: str) -> None:
+        self.files.remove(path)
+        self._rebuild()
+
 
 # --------------------------------------------------------------- voice orb
 
@@ -239,7 +423,7 @@ QUICK_ACTIONS = [
     ("🎵", "Play music", "Play some relaxing music on YouTube"),
     ("⏸", "Pause / play", "pause"),
     ("🔒", "Lock PC", "lock my pc"),
-    ("📸", "Screenshot", "take a screenshot"),
+    ("🎙️", "Live talk", "live mode"),
     ("🌙", "Dark mode", "dark mode on"),
     ("⏰", "10-min timer", "set a timer for 10 minutes"),
 ]

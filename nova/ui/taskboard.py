@@ -20,6 +20,8 @@ FRIENDLY = {
     "recall": "Checking memory", "look_at_screen": "Looking at the screen", "whatsapp_send": "Sending WhatsApp",
     "telegram_send": "Sending Telegram", "daily_journal": "Gathering today's activity",
     "web_search": "Searching the web", "create_automation": "Creating automation",
+    "run_command": "Running a command", "run_python": "Running a Python script",
+    "delegate_tasks": "Helpers working in parallel", "deep_research": "Deep Research (about a minute)", "phone_action": "Doing it on your phone", "search_past_chats": "Searching past chats",
 }
 
 

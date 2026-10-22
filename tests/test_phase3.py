@@ -269,3 +269,30 @@ def test_phone_tools_route_to_phone(monkeypatch):
         phone.set_client(None)
         monkeypatch.setattr(phone, "_phones_cache", (0.0, []))
     assert not REGISTRY["find_my_phone"].is_available()
+
+
+def test_mcp_plugin_retries_failed_start(tmp_path, monkeypatch):
+    """Regression: a plug-in that crashed once at startup (npx hiccup on flaky internet) stayed off."""
+    from nova.core import mcp_host
+
+    monkeypatch.setattr(mcp_host, "RETRY_DELAY_S", 0.1)
+    server = Path(__file__).with_name("mcp_echo_server.py")
+    flag = tmp_path / "started_once"
+    flaky = tmp_path / "flaky.py"
+    flaky.write_text(
+        "import pathlib, runpy, sys\n"
+        f"flag = pathlib.Path({str(flag)!r})\n"
+        "if not flag.exists():\n"
+        "    flag.write_text('x')\n"
+        "    sys.exit(1)\n"
+        f"runpy.run_path({str(server)!r}, run_name='__main__')\n", encoding="utf-8")
+    mcp_host.start([{"name": "Flaky Test", "command": f'"{sys.executable}" "{flaky}"', "enabled": True}])
+    try:
+        for _ in range(200):
+            if "connected" in mcp_host.status().get("Flaky Test", ""):
+                break
+            time.sleep(0.1)
+        assert flag.exists()
+        assert "connected (2 tools)" == mcp_host.status()["Flaky Test"], mcp_host.status()
+    finally:
+        mcp_host.stop_all()

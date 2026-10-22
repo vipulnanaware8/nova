@@ -8,14 +8,14 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
-    QInputDialog, QLabel, QFrame, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox, QTableWidget,
+    QInputDialog, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from nova.config import Settings
 from nova.core.actionlog import ActionLog
 from nova.core.tools import ASK, BLOCKED, REGISTRY, SAFE
-from nova.ui.widgets import ChatView, HomePage, NavTabs
+from nova.ui.widgets import AttachmentBar, ChatInput, ChatView, DropArea, HomePage, NavTabs
 
 # Edge neural voices Nova can speak with (personality & voice, CE-7)
 VOICE_OPTIONS = {
@@ -29,11 +29,14 @@ VOICE_OPTIONS = {
 
 class MainWindow(QWidget):
     send_text = Signal(str)
+    send_message = Signal(str, list)  # text + attached file paths
     mic_clicked = Signal()
     stop_clicked = Signal()
     undo_clicked = Signal()
     settings_saved = Signal(dict)
-    api_key_saved = Signal(str, str)  # provider, key
+    api_key_added = Signal(str)  # any AI key; the controller works out which company it's from
+    api_key_removed = Signal(str)  # provider id
+    api_key_promoted = Signal(str)  # provider id to use first
     google_import = Signal(str)
     google_connect = Signal()
     google_disconnect = Signal()
@@ -47,12 +50,21 @@ class MainWindow(QWidget):
     telegram_send_code = Signal(str, str, str)  # api id, api hash, phone
     telegram_verify = Signal(str, str)  # code, 2FA password
     telegram_disconnect = Signal()
+    tg_bot_connect = Signal(str)  # bot token
+    tg_bot_disconnect = Signal()
+    wa_connect = Signal(dict)  # phone_number_id, app_id, owner, token, app_secret
+    home_connect = Signal(dict)  # tuya_region, tuya_access_id, tuya_secret, ha_url, ha_token
+    wa_disconnect = Signal()
+    relay_link = Signal()
+    relay_unlink = Signal()
     plugins_saved = Signal(list)
     automation_toggled = Signal(int, bool)
     automation_deleted = Signal(int)
     automation_run = Signal(int)
     voice_setup = Signal()
     voice_reset = Signal()
+    face_setup = Signal()
+    face_forget = Signal()
     voice_preview = Signal(str)  # Edge voice name
     family_add = Signal(str, str)  # name, adult|kid
     family_remove = Signal(str)  # member id
@@ -187,12 +199,18 @@ class MainWindow(QWidget):
     # ---------------------------------------------------------------- chat tab
 
     def _build_chat(self) -> QWidget:
-        w = QWidget()
+        w = DropArea()  # drag files from Explorer onto the chat to attach them
         self.history = ChatView()
         self.status = QLabel("", objectName="muted")
-        self.input = QLineEdit(objectName="chatInput")
-        self.input.setPlaceholderText("Message Nova…  or tap the mic and speak")
+        self.attach_bar = AttachmentBar()
+        w.files_dropped.connect(self.attach_bar.add)
+        self.input = ChatInput(objectName="chatInput")
+        self.input.setPlaceholderText("Message Nova…  attach or drop any file, or tap the mic and speak")
         self.input.returnPressed.connect(self._send)
+        self.input.files_pasted.connect(self.attach_bar.add)
+        clip = QPushButton("📎", objectName="round")
+        clip.setToolTip("Attach files (any type: photos, PDF, Word, Excel, PowerPoint, audio, video, code…)")
+        clip.clicked.connect(self._pick_files)
         send = QPushButton("➤", objectName="round")
         send.setToolTip("Send")
         send.setProperty("primary", True)
@@ -206,6 +224,7 @@ class MainWindow(QWidget):
         bar = QFrame(objectName="card")
         row = QHBoxLayout(bar)
         row.setContentsMargins(10, 8, 10, 8)
+        row.addWidget(clip)
         row.addWidget(self.input, 1)
         row.addWidget(mic)
         row.addWidget(stop)
@@ -214,14 +233,28 @@ class MainWindow(QWidget):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.addWidget(self.history, 1)
         layout.addWidget(self.status)
+        layout.addWidget(self.attach_bar)
         layout.addWidget(bar)
         return w
 
+    def _pick_files(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(self, "Attach files", "", "All files (*.*)")
+        if paths:
+            self.attach_bar.add(paths)
+            self.input.setFocus()
+
     def _send(self) -> None:
         text = self.input.text().strip()
-        if text:
+        files = self.attach_bar.take()
+        if files:
+            self.input.clear()
+            self.send_message.emit(text, files)
+        elif text:
             self.input.clear()
             self.send_text.emit(text)
+
+    def add_files(self, who: str, paths: list[str]) -> None:
+        self.history.add_files(who, paths)
 
     def add_message(self, who: str, text: str, source: str = "") -> None:
         mine = who == "user"
@@ -420,8 +453,170 @@ class MainWindow(QWidget):
         tf.addRow("Password", self.tg_password)
         tf.addRow(row2)
         layout.addWidget(t)
+
+        # One brain everywhere: website + phone app use this PC
+        rg = QGroupBox("Use Nova everywhere — website and phone app use this PC's Nova")
+        rf = QFormLayout(rg)
+        r_how = QLabel("Log in once with the same account you use on the phone app and the website. Then they send "
+                       "every question to Nova on this PC (same memory, skills, agent and PC control). Works from "
+                       "anywhere while this PC is on; nothing on the PC is opened to the internet.")
+        r_how.setWordWrap(True)
+        r_how.setObjectName("muted")
+        self.relay_status = QLabel("Not linked")
+        self.relay_status.setWordWrap(True)
+        self.relay_go = QPushButton("Link my account")
+        self.relay_go.setObjectName("primary")
+        self.relay_go.clicked.connect(self.relay_link)
+        self.relay_out = QPushButton("Unlink")
+        self.relay_out.clicked.connect(self.relay_unlink)
+        rrow = QHBoxLayout()
+        rrow.addWidget(self.relay_status, 1)
+        rrow.addWidget(self.relay_out)
+        rrow.addWidget(self.relay_go)
+        rf.addRow(r_how)
+        rf.addRow(rrow)
+        layout.addWidget(rg)
+
+        # Telegram bot: talk to Nova from anywhere
+        b = QGroupBox("Telegram bot — chat with Nova from anywhere")
+        bf = QFormLayout(b)
+        how = QLabel("In Telegram, open @BotFather, send /newbot and paste the token it gives you here. "
+                     "Then send your bot the code shown below — after that it only answers you. "
+                     "Ask for things like \"every morning at 8 send me my calendar on Telegram\".")
+        how.setWordWrap(True)
+        how.setObjectName("muted")
+        self.tg_bot_token = QLineEdit()
+        self.tg_bot_token.setPlaceholderText("123456789:AA… (from @BotFather)")
+        self.tg_bot_token.setEchoMode(QLineEdit.EchoMode.Password)
+        bot_go = QPushButton("Connect")
+        bot_go.setObjectName("primary")
+        bot_go.clicked.connect(lambda: (self.tg_bot_connect.emit(self.tg_bot_token.text().strip()),
+                                        self.tg_bot_token.clear(), self.tg_bot_status.setText("Checking…"))
+                               if self.tg_bot_token.text().strip() else None)
+        bot_out = QPushButton("Disconnect")
+        bot_out.clicked.connect(self.tg_bot_disconnect)
+        self.tg_bot_status = QLabel("Not connected")
+        self.tg_bot_status.setWordWrap(True)
+        self.tg_bot_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        brow = QHBoxLayout()
+        brow.addWidget(self.tg_bot_token, 1)
+        brow.addWidget(bot_go)
+        brow2 = QHBoxLayout()
+        brow2.addWidget(self.tg_bot_status, 1)
+        brow2.addWidget(bot_out)
+        bf.addRow(how)
+        bf.addRow("Bot token", brow)
+        bf.addRow(brow2)
+        layout.addWidget(b)
+
+        # Smart home: direct control
+        hg = QGroupBox("Smart home — control Tuya / Smart Life and Home Assistant devices directly")
+        hf = QFormLayout(hg)
+        home_how = QLabel("Tuya / Smart Life: iot.tuya.com → Cloud → Create cloud project (Smart Home, data centre "
+                          "India) → Devices → Link Tuya App Account → scan the QR code with the Smart Life app. "
+                          "Copy the Access ID and Access Secret from the project's Overview. "
+                          "Home Assistant: your profile → Security → Long-lived access tokens → Create token. "
+                          "Alexa stays as the fallback for anything not found here.")
+        home_how.setWordWrap(True)
+        home_how.setObjectName("muted")
+        self.tuya_region = QComboBox()
+        for label, key in (("India", "in"), ("Europe", "eu"), ("America", "us"), ("China", "cn")):
+            self.tuya_region.addItem(label, key)
+        self.tuya_region.setCurrentIndex(max(0, self.tuya_region.findData(s.tuya_region)))
+        self.tuya_id = QLineEdit(s.tuya_access_id)
+        self.tuya_id.setPlaceholderText("Tuya Access ID / Client ID")
+        self.tuya_secret = QLineEdit()
+        self.tuya_secret.setEchoMode(QLineEdit.EchoMode.Password)
+        self.tuya_secret.setPlaceholderText("Access Secret (kept in Windows Credential Manager)")
+        self.ha_url = QLineEdit(s.ha_url)
+        self.ha_url.setPlaceholderText("http://homeassistant.local:8123")
+        self.ha_token = QLineEdit()
+        self.ha_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ha_token.setPlaceholderText("Long-lived access token (kept in Windows Credential Manager)")
+        home_go = QPushButton("Connect")
+        home_go.setObjectName("primary")
+        home_go.clicked.connect(lambda: (self.home_connect.emit({
+            "tuya_region": self.tuya_region.currentData(), "tuya_access_id": self.tuya_id.text().strip(),
+            "tuya_secret": self.tuya_secret.text().strip(), "ha_url": self.ha_url.text().strip(),
+            "ha_token": self.ha_token.text().strip()}),
+            self.tuya_secret.clear(), self.ha_token.clear(), self.home_status.setText("Checking…")))
+        self.home_status = QLabel("Not connected")
+        self.home_status.setWordWrap(True)
+        hrow = QHBoxLayout()
+        hrow.addWidget(self.home_status, 1)
+        hrow.addWidget(home_go)
+        hf.addRow(home_how)
+        hf.addRow("Tuya data centre", self.tuya_region)
+        hf.addRow("Tuya Access ID", self.tuya_id)
+        hf.addRow("Tuya Access Secret", self.tuya_secret)
+        hf.addRow("Home Assistant URL", self.ha_url)
+        hf.addRow("Home Assistant token", self.ha_token)
+        hf.addRow(hrow)
+        layout.addWidget(hg)
+
+        # WhatsApp (official Cloud API)
+        wg = QGroupBox("WhatsApp — chat with Nova like a contact (official Meta API)")
+        wf = QFormLayout(wg)
+        wa_how = QLabel("developers.facebook.com → Create app (Business) → add WhatsApp → API Setup. Copy the "
+                        "Phone number ID, then App settings → Basic for the App ID and App secret, and a permanent "
+                        "access token (Business settings → System users). Add your own number as a recipient. "
+                        "Nova opens the secure link to Meta by itself.")
+        wa_how.setWordWrap(True)
+        wa_how.setObjectName("muted")
+        self.wa_pnid = QLineEdit()
+        self.wa_pnid.setPlaceholderText("Phone number ID (digits)")
+        self.wa_app = QLineEdit()
+        self.wa_app.setPlaceholderText("App ID")
+        self.wa_owner = QLineEdit()
+        self.wa_owner.setPlaceholderText("Your WhatsApp number, e.g. 9876543210")
+        self.wa_token = QLineEdit()
+        self.wa_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.wa_token.setPlaceholderText("Access token (kept in Windows Credential Manager)")
+        self.wa_secret = QLineEdit()
+        self.wa_secret.setEchoMode(QLineEdit.EchoMode.Password)
+        self.wa_secret.setPlaceholderText("App secret (kept in Windows Credential Manager)")
+        wa_go = QPushButton("Connect")
+        wa_go.setObjectName("primary")
+        wa_go.clicked.connect(lambda: (self.wa_connect.emit({
+            "phone_number_id": self.wa_pnid.text(), "app_id": self.wa_app.text(), "owner": self.wa_owner.text(),
+            "token": self.wa_token.text(), "app_secret": self.wa_secret.text()}),
+            self.wa_token.clear(), self.wa_secret.clear(), self.wa_status.setText("Checking…")))
+        wa_out = QPushButton("Disconnect")
+        wa_out.clicked.connect(self.wa_disconnect)
+        self.wa_status = QLabel("Not connected")
+        self.wa_status.setWordWrap(True)
+        wrow = QHBoxLayout()
+        wrow.addWidget(self.wa_status, 1)
+        wrow.addWidget(wa_out)
+        wrow.addWidget(wa_go)
+        wf.addRow(wa_how)
+        wf.addRow("Phone number ID", self.wa_pnid)
+        wf.addRow("App ID", self.wa_app)
+        wf.addRow("Your number", self.wa_owner)
+        wf.addRow("Access token", self.wa_token)
+        wf.addRow("App secret", self.wa_secret)
+        wf.addRow(wrow)
+        layout.addWidget(wg)
         layout.addStretch()
         return w
+
+    def set_relay_status(self, text: str, linked: bool) -> None:
+        self.relay_status.setText(text)
+        self.relay_out.setVisible(linked)
+
+    def set_wa_status(self, text: str, settings=None) -> None:
+        self.wa_status.setText(text)
+        if settings is not None:
+            for field, value in ((self.wa_pnid, settings.whatsapp_phone_number_id),
+                                 (self.wa_app, settings.whatsapp_app_id), (self.wa_owner, settings.whatsapp_owner)):
+                if value and not field.text():
+                    field.setText(value)
+
+    def set_home_status(self, text: str) -> None:
+        self.home_status.setText(text)
+
+    def set_tg_bot_status(self, text: str) -> None:
+        self.tg_bot_status.setText(text)
 
     def set_telegram_status(self, text: str) -> None:
         self.tg_status.setText(text)
@@ -571,6 +766,9 @@ class MainWindow(QWidget):
         self.ms_btn.setText("Disconnect" if linked else "Connect Microsoft")
         self.ms_client.setEnabled(not linked)
 
+    def set_face_status(self, text: str) -> None:
+        self.face_status.setText(text)
+
     def set_voice_id_status(self, text: str) -> None:
         self.voice_id_status.setText(text)
 
@@ -619,7 +817,8 @@ class MainWindow(QWidget):
         self.f_assistant.setToolTip("The wake word follows the name: \"Hey <name>\". Short, common names work best.")
         self.f_persona = QComboBox()
         for key, label in (("friendly", "Friendly — warm and casual"), ("formal", "Formal — polite and professional"),
-                           ("funny", "Funny — playful and witty"), ("crisp", "Crisp — as short as possible")):
+                           ("funny", "Funny — playful and witty"), ("crisp", "Crisp — as short as possible"),
+                           ("butler", "Butler — witty British, JARVIS-style")):
             self.f_persona.addItem(label, key)
         self.f_persona.setCurrentIndex(max(0, self.f_persona.findData(s.persona)))
         self.voice_boxes: dict[str, QComboBox] = {}
@@ -677,28 +876,39 @@ class MainWindow(QWidget):
         dev_row.addWidget(dev_copy)
 
         self.f_provider = QComboBox()
-        self.f_provider.addItem("Claude (Anthropic) — recommended", "claude")
-        self.f_provider.addItem("Gemini (Google)", "gemini")
+        self.f_provider.addItem("Online — my AI keys (switches to the next key if one fails)", "auto")
         self.f_provider.addItem("Local only (offline, private — fewer abilities)", "offline")
-        self.f_provider.setCurrentIndex(max(0, self.f_provider.findData(s.provider)))
+        self.f_provider.setCurrentIndex(1 if s.provider == "offline" else 0)
         self.f_offline = QCheckBox(f"Use the local model ({s.offline_model}) when the internet is down")
         self.f_offline.setChecked(s.offline_enabled)
+        # AI keys: paste a key from any company; the list order is the order Nova tries them
+        self.f_keys = QListWidget()
+        self.f_keys.setMaximumHeight(110)
         self.f_key = QLineEdit()
         self.f_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.f_key.setPlaceholderText("sk-ant-...  (stored in Windows Credential Manager)")
-        save_key = QPushButton("Save key")
-        save_key.clicked.connect(lambda: self._save_key("claude", self.f_key))
+        self.f_key.setPlaceholderText("Paste any API key: OpenAI, Claude, Gemini, Groq, NVIDIA, OpenRouter, Grok…")
+        self.f_key.returnPressed.connect(self._add_key)
+        self.f_key_btn = QPushButton("Connect")
+        self.f_key_btn.clicked.connect(self._add_key)
+        key_use = QPushButton("Use first")
+        key_use.clicked.connect(lambda: self._key_action(self.api_key_promoted))
+        key_del = QPushButton("Remove")
+        key_del.clicked.connect(lambda: self._key_action(self.api_key_removed, confirm=True))
+        self.f_key_status = QLabel("")
+        self.f_key_status.setObjectName("muted")
+        self.f_key_status.setWordWrap(True)
         key_row = QHBoxLayout()
         key_row.addWidget(self.f_key, 1)
-        key_row.addWidget(save_key)
-        self.f_gkey = QLineEdit()
-        self.f_gkey.setEchoMode(QLineEdit.EchoMode.Password)
-        self.f_gkey.setPlaceholderText("Gemini API key from aistudio.google.com")
-        save_gkey = QPushButton("Save key")
-        save_gkey.clicked.connect(lambda: self._save_key("gemini", self.f_gkey))
-        gkey_row = QHBoxLayout()
-        gkey_row.addWidget(self.f_gkey, 1)
-        gkey_row.addWidget(save_gkey)
+        key_row.addWidget(self.f_key_btn)
+        key_btns = QHBoxLayout()
+        key_btns.addWidget(key_use)
+        key_btns.addWidget(key_del)
+        key_btns.addStretch()
+        keys_box = QVBoxLayout()
+        keys_box.addWidget(self.f_keys)
+        keys_box.addLayout(key_btns)
+        keys_box.addLayout(key_row)
+        keys_box.addWidget(self.f_key_status)
 
         self.f_effort = QComboBox()
         self.f_effort.addItems(["low", "medium", "high", "xhigh"])
@@ -779,6 +989,46 @@ class MainWindow(QWidget):
         self.f_briefing.setPlaceholderText("HH:MM, empty = off")
         self.f_quiet = QLineEdit(s.quiet_hours)
         self.f_quiet.setPlaceholderText("e.g. 23:00-07:00")
+        self.f_title = QLineEdit(s.user_title)
+        self.f_title.setPlaceholderText("e.g. Sir, Ma'am, Boss — empty = your name")
+        self.f_fastest = QCheckBox("If my first AI is slow lately, answer with a faster saved one")
+        self.f_fastest.setChecked(s.auto_fastest)
+        self.f_g_health = QCheckBox("Guardian: warn about high CPU / memory, a full disk, apps not responding")
+        self.f_g_health.setChecked(s.guardian_health)
+        self.f_g_net = QCheckBox("Guardian: tell me when the internet drops and when it's back")
+        self.f_g_net.setChecked(s.guardian_internet)
+        self.f_g_sec = QCheckBox("Guardian: new USB devices, new startup programs, Windows Defender threats")
+        self.f_g_sec.setChecked(s.guardian_security)
+        self.f_g_phone = QCheckBox("Send serious warnings to my WhatsApp / Telegram too")
+        self.f_g_phone.setChecked(s.guardian_phone_alerts)
+        self.f_cam_presence = QCheckBox("Camera: greet me when I come back")
+        self.f_cam_presence.setChecked(s.camera_presence)
+        self.f_cam_lock = QCheckBox("Camera: lock the PC when I walk away")
+        self.f_cam_lock.setChecked(s.camera_lock_when_away)
+        self.f_cam_away = QSpinBox()
+        self.f_cam_away.setRange(30, 1800)
+        self.f_cam_away.setValue(s.camera_away_s)
+        self.f_cam_away.setSuffix(" s without me")
+        self.f_cam_intruder = QCheckBox("Camera: photo + alert when someone else uses my PC")
+        self.f_cam_intruder.setChecked(s.camera_intruder)
+        self.face_status = QLabel("")
+        self.face_status.setObjectName("muted")
+        face_setup = QPushButton("Set up my face")
+        face_setup.clicked.connect(self.face_setup)
+        face_forget = QPushButton("Forget my face")
+        face_forget.clicked.connect(self.face_forget)
+        face_row = QHBoxLayout()
+        face_row.addWidget(self.face_status, 1)
+        face_row.addWidget(face_forget)
+        face_row.addWidget(face_setup)
+        self.f_gestures = QCheckBox("Gestures: palm = stop Nova, wave = play/pause music, thumbs up/down = "
+                                    "Allow/Deny (camera on only while Nova talks, music plays or she asks)")
+        self.f_gestures.setChecked(s.gestures)
+        self.f_butler = QCheckBox("Butler nudges: take a break after long stretches, charge before meetings, "
+                                  "it's very late")
+        self.f_butler.setChecked(s.butler_nudges)
+        self.f_hud_widget = QCheckBox(f"Show the HUD corner widget (full HUD: {s.hotkey_hud} or say \"show HUD\")")
+        self.f_hud_widget.setChecked(s.hud_widget)
         self.f_meeting_min = QSpinBox()
         self.f_meeting_min.setRange(1, 60)
         self.f_meeting_min.setValue(s.meeting_alert_minutes)
@@ -787,15 +1037,16 @@ class MainWindow(QWidget):
         form.addRow("Your name", self.f_name)
         form.addRow("Assistant name", self.f_assistant)
         form.addRow("Personality", self.f_persona)
+        form.addRow("Call me", self.f_title)
         form.addRow("English voice", voice_rows["en"])
         form.addRow("Hindi voice", voice_rows["hi"])
         form.addRow("Marathi voice", voice_rows["mr"])
         form.addRow("Theme", self.f_theme)
         form.addRow("AI model", self.f_provider)
         form.addRow("", self.f_offline)
-        form.addRow("Anthropic API key", key_row)
-        form.addRow("Gemini API key", gkey_row)
+        form.addRow("AI keys", keys_box)
         form.addRow("Effort", self.f_effort)
+        form.addRow("", self.f_fastest)
         form.addRow("", self.f_routing)
         form.addRow("Monthly AI budget", budget_row)
         form.addRow("Speech recognition", self.f_stt_engine)
@@ -825,6 +1076,18 @@ class MainWindow(QWidget):
         form.addRow("Meeting alerts", self.f_meeting_min)
         form.addRow("Morning briefing at", self.f_briefing)
         form.addRow("Quiet hours", self.f_quiet)
+        form.addRow("", self.f_g_health)
+        form.addRow("", self.f_g_net)
+        form.addRow("", self.f_g_sec)
+        form.addRow("", self.f_g_phone)
+        form.addRow("", self.f_cam_presence)
+        form.addRow("", self.f_cam_lock)
+        form.addRow("Lock after", self.f_cam_away)
+        form.addRow("", self.f_cam_intruder)
+        form.addRow("My face", face_row)
+        form.addRow("", self.f_hud_widget)
+        form.addRow("", self.f_gestures)
+        form.addRow("", self.f_butler)
         form.addRow("", self.f_devapi)
         form.addRow("Developer API key", dev_row)
         hotkeys = QLabel(
@@ -870,16 +1133,38 @@ class MainWindow(QWidget):
     def set_autostart_checked(self, on: bool) -> None:
         self.f_autostart.setChecked(on)
 
-    def _save_key(self, provider: str, field: QLineEdit) -> None:
-        key = field.text().strip()
-        if provider == "claude" and not key.startswith("sk-ant-"):
-            QMessageBox.warning(self, "Nova", "That doesn't look like an Anthropic API key (sk-ant-...).")
+    def _add_key(self) -> None:
+        key = self.f_key.text().strip()
+        if not key:
             return
-        if provider == "gemini" and len(key) < 20:
-            QMessageBox.warning(self, "Nova", "That doesn't look like a Gemini API key.")
+        self.f_key.clear()
+        self.f_key_btn.setEnabled(False)
+        self.f_key_status.setText("Checking the key…")
+        self.api_key_added.emit(key)
+
+    def key_status(self, text: str) -> None:
+        self.f_key_btn.setEnabled(True)
+        self.f_key_status.setText(text)
+
+    def set_ai_keys(self, rows: list[dict]) -> None:
+        """rows: [{"provider", "name", "model", "masked"}], first = used first."""
+        self.f_keys.clear()
+        for i, r in enumerate(rows):
+            label = f"{i + 1}. {r['name']}" + (f" — {r['model']}" if r["model"] else "") + f"   {r['masked']}"
+            item = QListWidgetItem(label + ("   (in use)" if i == 0 else ""))
+            item.setData(Qt.ItemDataRole.UserRole, r["provider"])
+            self.f_keys.addItem(item)
+
+    def _key_action(self, signal, confirm: bool = False) -> None:
+        item = self.f_keys.currentItem()
+        if item is None:
+            self.f_key_status.setText("Select a key in the list first.")
             return
-        field.clear()
-        self.api_key_saved.emit(provider, key)
+        if confirm:
+            answer = QMessageBox.question(self, "Nova", f"Remove this key?\n{item.text()}")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        signal.emit(item.data(Qt.ItemDataRole.UserRole))
 
     def _save_settings(self) -> None:
         perms = {}
@@ -923,6 +1208,19 @@ class MainWindow(QWidget):
             "theme": self.f_theme.currentData(),
             "assistant_name": self.f_assistant.text().strip() or "Nova",
             "persona": self.f_persona.currentData(),
+            "user_title": self.f_title.text().strip(),
+            "auto_fastest": self.f_fastest.isChecked(),
+            "guardian_health": self.f_g_health.isChecked(),
+            "guardian_internet": self.f_g_net.isChecked(),
+            "guardian_security": self.f_g_sec.isChecked(),
+            "guardian_phone_alerts": self.f_g_phone.isChecked(),
+            "camera_presence": self.f_cam_presence.isChecked(),
+            "camera_lock_when_away": self.f_cam_lock.isChecked(),
+            "camera_away_s": self.f_cam_away.value(),
+            "camera_intruder": self.f_cam_intruder.isChecked(),
+            "hud_widget": self.f_hud_widget.isChecked(),
+            "gestures": self.f_gestures.isChecked(),
+            "butler_nudges": self.f_butler.isChecked(),
             "tts_voices": {lang: box.currentData() for lang, box in self.voice_boxes.items()},
             "smart_routing": self.f_routing.isChecked(),
             "monthly_budget_inr": float(self.f_budget.value()),

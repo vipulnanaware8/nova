@@ -6,6 +6,7 @@ sounddevice>=0.5
 faster-whisper>=1.1
 vosk>=0.3.45
 edge-tts>=7.3.1  # older versions get 403 from Microsoft (token change)
+python-docx>=1.1  # Deep Research reports as Word files
 miniaudio>=1.61
 pyttsx3>=2.98
 keyboard>=0.13.5
@@ -38,3 +39,5 @@ mcp>=2.0
 # Session 2 features
 pynput>=1.7
 sherpa-onnx>=1.10
+# JARVIS features (camera guard: face detection + recognition, models in %APPDATA%\Nova\models)
+opencv-python>=4.10

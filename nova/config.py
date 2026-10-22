@@ -17,7 +17,7 @@ LOG_FILE = APP_DIR / "nova.log"
 @dataclass
 class Settings:
     first_run_done: bool = False
-    settings_version: int = 4
+    settings_version: int = 5
     user_name: str = ""
     assistant_name: str = "Nova"
     # Desktop login (Continue with Google). The first account to sign in owns this Nova.
@@ -25,19 +25,31 @@ class Settings:
     owner_email: str = ""
     # Firebase web config (public identifiers, not secrets) for the ChatGPT-style login page
     firebase_config: dict = field(default_factory=dict)
-    # Personality (CE-7): friendly | formal | funny | crisp
+    # Personality (CE-7): friendly | formal | funny | crisp | butler (JARVIS-style)
     persona: str = "friendly"
+    user_title: str = ""  # how the butler persona addresses the user ("Sir", "Ma'am", a name); "" = their name
 
-    # AI provider: "claude", "gemini" or "offline" (local Ollama model only)
+    # AI provider: an id from core/aikeys.SPECS (claude, gemini, openai, groq, nvidia, ...) or "offline"
     provider: str = "claude"
     # Fast: answers in about a second. Smart ("gemini-flash-latest") is stronger but often far slower.
     gemini_model: str = "gemini-flash-lite-latest"
     # Smart routing & cost (CE-9): easy requests on the fast model, hard ones on the strong model
     smart_routing: bool = True
-    gemini_strong_model: str = "gemini-flash-latest"
+    gemini_strong_model: str = "gemini-3.5-flash"
+    # NVIDIA NIM: hard / agent requests go to this model (best tool use in the catalog)
+    nvidia_strong_model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     claude_fast_model: str = "claude-haiku-5-5"
     monthly_budget_inr: float = 0.0  # 0 = no cap; over the cap Nova only uses the cheap model
     gemini_free_tier: bool = True  # free-tier Gemini calls cost nothing
+    # Speed: when the first AI is clearly slow or failing lately, answer with a faster saved one (core/speed.py)
+    auto_fastest: bool = True
+    # Saved AI keys in priority order [{"provider", "model"}] (keys in Credential Manager, see core/aikeys.py).
+    # Nova uses the first and switches to the next when a service fails.
+    ai_keys: list = field(default_factory=list)
+    ai_key_prompt_done: bool = False  # the "Connect your AI" step after sign-in was shown
+    # Pictures: when no saved key can make images, use the free Pollinations service (no account)
+    image_free_fallback: bool = True
+    nvidia_free_tier: bool = True
     usd_to_inr: float = 84.0
     # Common commands (volume, open app, time, timers...) run instantly without the AI model
     instant_commands: bool = True
@@ -99,6 +111,9 @@ class Settings:
     briefing_time: str = "08:30"  # "" disables the morning briefing
     meeting_alert_minutes: int = 10
     battery_alert_percent: int = 15
+    # Proactive butler: break after long stretches at the PC, battery before a meeting, late-night nudge
+    butler_nudges: bool = True
+    break_after_min: int = 120
     important_mail_alerts: bool = True
     quiet_hours: str = "23:00-07:00"
 
@@ -114,6 +129,11 @@ class Settings:
     # Smart home: Nova speaks commands to a nearby Alexa / Google speaker
     smart_home_speaker: str = "alexa"  # "alexa" | "google" | "" (off)
     smart_home_min_volume: int = 60  # raise PC volume to at least this while speaking to the speaker
+    # Direct control (agents/smartdevices.py): Tuya / Smart Life cloud project + Home Assistant (secrets in
+    # Credential Manager: tuya_access_secret, home_assistant_token)
+    tuya_region: str = "in"  # in | eu | us | cn (the data centre chosen in the Tuya IoT project)
+    tuya_access_id: str = ""
+    ha_url: str = ""  # e.g. http://homeassistant.local:8123
 
     # Meeting notes
     meeting_capture_mic: bool = True  # also record your own voice, not just the call audio
@@ -132,6 +152,39 @@ class Settings:
     activity_tracking: bool = True
     journal_time: str = "21:00"  # "" = no automatic evening summary
     learning_suggestions: bool = True
+
+    # Hermes-style learning: keep past chats searchable, save facts on its own, learn skills from multi-step tasks
+    chat_history: bool = True
+    auto_memory: bool = True
+    learned_skills: bool = True
+    # Telegram bot (chat with Nova from anywhere): token in Credential Manager, only the paired chat is answered
+    telegram_bot_chat_id: int = 0
+    telegram_bot_owner: str = ""
+    # WhatsApp (Meta's official Cloud API): token + app secret in Credential Manager; only whatsapp_owner is answered
+    whatsapp_phone_number_id: str = ""
+    whatsapp_app_id: str = ""
+    whatsapp_owner: str = ""  # the owner's own WhatsApp number, e.g. 919876543210
+    whatsapp_verify_token: str = ""
+    # One brain everywhere: the website and phone app reach this PC through Firebase (nova/core/relay.py)
+    firebase_uid: str = ""
+    firebase_email: str = ""
+
+    # Guardian (core/guardian.py): warn about PC health, internet drops and security events
+    guardian_health: bool = True
+    guardian_internet: bool = True
+    guardian_security: bool = True
+    guardian_phone_alerts: bool = True  # serious warnings also go to WhatsApp / Telegram
+    # Camera guard (core/sentry.py, stays on this PC): greet on arrival, lock when away, catch intruders
+    camera_presence: bool = True
+    camera_lock_when_away: bool = True
+    camera_away_s: int = 90  # no face AND no keyboard/mouse for this long -> lock
+    camera_intruder: bool = True
+    # Gestures (core/gestures.py): palm = stop Nova, wave = play/pause, thumbs up/down = Allow/Deny.
+    # The camera is only on while Nova speaks, media plays or an Allow/Deny question is shown.
+    gestures: bool = True
+    # HUD (ui/hud.py): full-screen status display on a hotkey / "show HUD", and a small corner widget
+    hud_widget: bool = True
+    hotkey_hud: str = "ctrl+alt+h"
 
     # Live task board for multi-step requests
     task_board: bool = True
@@ -162,7 +215,7 @@ class Settings:
             s = cls()
             s.save()
             return s
-        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8-sig"))  # BOM: file saved by PowerShell/Notepad
         known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
         settings = cls(**known)
         if data.get("settings_version", 1) < 2:
@@ -188,6 +241,13 @@ class Settings:
             if settings.stt_cloud_model in retired:
                 settings.stt_cloud_model = "gemini-flash-lite-latest"
             settings.settings_version = 4
+            settings.save()
+        if data.get("settings_version", 1) < 5:
+            # v5: gemini-flash-latest is overloaded (503, 15-40 s); gemini-3.5-flash is as smart and answers in ~2 s.
+            # Agent jobs (terminal, scripts) go to the strong model - the lite model got real numbers wrong.
+            if settings.gemini_strong_model in ("gemini-flash-latest", "gemini-2.5-flash"):
+                settings.gemini_strong_model = "gemini-3.5-flash"
+            settings.settings_version = 5
             settings.save()
         return settings
 

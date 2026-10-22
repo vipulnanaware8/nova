@@ -30,6 +30,8 @@ STATE = APP_DIR / "check_all_state.json"
 ADB = Path(os.environ.get("NOVA_ADB", r"C:\Users\Vipul\AppData\Local\Temp\claude\d--AI-VOICE-ASSISTANT"
                                       r"\225f2c2a-ea81-46a2-9154-0a289a68c7c5\scratchpad\pt\platform-tools\adb.exe"))
 results: list[tuple[str, bool, str]] = []
+# numpy's OpenBLAS can't allocate its per-thread buffers when this PC is low on RAM -> random test crashes
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
