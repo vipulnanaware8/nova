@@ -71,6 +71,10 @@
   .me { display: flex; align-items: center; gap: 10px; padding: 10px 8px 2px; border-top: 1px solid var(--border); margin-top: 8px; }
   .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center;
             font-weight: 700; flex: none; overflow: hidden; }
+  .pcbadge { margin-left: 8px; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--fill); color: var(--muted); }
+  .by { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .pcbadge.side { margin: 8px 0 0; align-self: flex-start; }
+  .legal { font-size: 12px; color: var(--muted); padding: 6px 4px 0; } .legal a { color: var(--muted); }
   .avatar img { width: 100%; height: 100%; object-fit: cover; }
   .me .who { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ghost { border: none; background: var(--fill); color: var(--text); border-radius: 10px; padding: 6px 10px; font-size: 13px; }
@@ -118,13 +122,36 @@
   .round:active { transform: scale(.92); }
   .round.go { background: var(--accent); color: #fff; }
   .round.rec { background: var(--bad); color: #fff; animation: breathe 1s infinite; }
-  .attach { max-width: 760px; margin: 0 auto 6px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-  .attach img { height: 46px; border-radius: 8px; }
+  .attach { max-width: 760px; margin: 0 auto 6px; display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--muted); }
+  .attach .chipf { display: flex; align-items: center; gap: 6px; background: var(--fill); border-radius: 12px; padding: 4px 6px 4px 8px; max-width: 220px; }
+  .attach .chipf img { height: 34px; width: 34px; object-fit: cover; border-radius: 6px; }
+  .attach .chipf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attach .chipf button { border: none; background: none; color: var(--muted); font-size: 13px; padding: 2px 4px; }
+  .files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .files .f { font-size: 12.5px; background: rgba(255,255,255,.18); border-radius: 10px; padding: 4px 8px; }
+  .gen img { max-width: min(100%, 420px); border-radius: 14px; display: block; margin: 4px 0 6px; }
+  .gen .cap { font-size: 12.5px; color: var(--muted); }
+  .gen a { color: var(--accent); font-size: 13px; text-decoration: none; margin-right: 12px; }
+  #drop { position: fixed; inset: 0; background: rgba(94,92,230,.18); border: 3px dashed var(--accent); z-index: 20;
+          display: grid; place-items: center; font-size: 20px; color: var(--accent); pointer-events: none; }
   .hint { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
   .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 6px 8px; }
 
+  #app.with-canvas { grid-template-columns: 270px minmax(320px, 1fr) minmax(360px, 1.15fr); }
+  #canvas { display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--border); background: var(--bg); }
+  #canvas[hidden] { display: none; }
+  .cv-head { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  #cv-title { flex: 1; min-width: 0; font: inherit; font-weight: 700; border: 0; background: transparent; color: var(--text); padding: 6px 4px; }
+  #cv-body { flex: 1; resize: none; border: 0; outline: none; padding: 18px 20px; font-family: inherit; font-size: 15.5px;
+             line-height: 1.7; color: var(--text);
+             background: transparent; white-space: pre-wrap; }
+  #canvas.code #cv-body { font: 13.5px/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; white-space: pre; }
+  .cv-foot { font-size: 12px; color: var(--muted); padding: 8px 14px; border-top: 1px solid var(--border); }
+
   @media (max-width: 760px) {
     #app { grid-template-columns: 1fr; }
+    #app.with-canvas { grid-template-columns: 1fr; }
+    #canvas { position: fixed; inset: 0; z-index: 20; }
     aside { position: fixed; inset: 0 30% 0 0; z-index: 10; transform: translateX(-102%); transition: transform .3s cubic-bezier(.2,.9,.3,1);
             background: var(--side); }
     aside.open { transform: none; box-shadow: 0 0 60px rgba(0,0,0,.4); }
@@ -171,34 +198,49 @@
 </div>
 
 <!-- ============================================================ app -->
+<div id="drop" hidden>Drop files to attach</div>
 <div id="app" hidden>
   <aside id="side">
     <div class="brand"><div class="orb"></div>Nova</div>
     <button class="new" id="b-new">✎ New chat</button>
+    <span class="pcbadge side" id="pcbadge2" hidden title="Answered by Nova on your PC: same memory, skills and PC control">💻 Using Nova on your PC</span>
     <div class="chats" id="chats"></div>
     <label class="toggle"><input type="checkbox" id="speak"> Speak replies</label>
     <div class="me"><div class="avatar" id="avatar"></div><div class="who" id="who"></div><button class="ghost" id="b-out">Log out</button></div>
+    <div class="legal"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="#" id="b-delete">Delete account</a></div>
   </aside>
   <main>
-    <div class="top"><button class="menu" id="b-menu">☰</button><div class="orb" style="width:26px;height:26px"></div><b>Nova</b></div>
+    <div class="top"><button class="menu" id="b-menu">☰</button><div class="orb" style="width:26px;height:26px"></div><b>Nova</b><span class="pcbadge" id="pcbadge" hidden title="Your questions are answered by Nova on your PC: same memory, skills and PC control">💻 PC brain</span></div>
     <div id="scroll"><div class="thread" id="thread"></div></div>
     <div class="composer">
-      <div class="attach" id="attach" hidden><img id="attach-img" alt=""><span id="attach-name"></span><button class="ghost" id="b-unattach">✕</button></div>
+      <div class="attach" id="attach" hidden></div>
       <div class="bar">
-        <input type="file" id="file" accept="image/*" hidden>
-        <button class="round" id="b-file" title="Add a photo">📎</button>
-        <textarea id="input" rows="1" placeholder="Ask Nova…"></textarea>
+        <input type="file" id="file" multiple hidden>
+        <button class="round" id="b-file" title="Attach files: photos, PDF, Word, Excel, PowerPoint, audio, video, code…">📎</button>
+        <textarea id="input" rows="1" placeholder="Ask Nova, or say “draw a…”"></textarea>
         <button class="round" id="b-mic" title="Speak">🎤</button>
         <button class="round go" id="b-send" title="Send">↑</button>
       </div>
       <div class="hint">Nova can make mistakes. Check important info.</div>
     </div>
   </main>
+  <section id="canvas" hidden>
+    <div class="cv-head">
+      <input id="cv-title" aria-label="Canvas title" spellcheck="false">
+      <button class="ghost" id="cv-copy" title="Copy everything">Copy</button>
+      <button class="ghost" id="cv-dl" title="Download">⬇</button>
+      <button class="ghost" id="cv-close" title="Close canvas">✕</button>
+    </div>
+    <textarea id="cv-body" spellcheck="true" placeholder="Nova writes here. Edit freely, then ask Nova to change it."></textarea>
+    <div class="cv-foot">Edit the text yourself, or ask Nova in the chat: “make it shorter”, “add a conclusion”, “fix the bug”.</div>
+  </section>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import * as fa from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import * as fdb from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const CONFIG = {
   apiKey: "AIzaSyD9IiqVh8KLL5ZAbrlLnFDDEbhKlMC7EW8",
@@ -213,9 +255,13 @@ const AI_URL = (m) => `https://firebasevertexai.googleapis.com/v1beta/projects/$
 const MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest"];
 
 const $ = (id) => document.getElementById(id);
-const auth = fa.getAuth(initializeApp(CONFIG));
+const fbApp = initializeApp(CONFIG);
+const auth = fa.getAuth(fbApp);
+// One brain: when Nova on the owner's PC is online, questions go to it through this database (nova/<uid>/...)
+const db = fdb.getDatabase(fbApp, "https://nova-assistant-1014430-default-rtdb.asia-southeast1.firebasedatabase.app");
+let pcOnline = false, pcOff = null, clockSkew = 0;
 auth.useDeviceLanguage();
-let user = null, chats = [], current = null, image = null, busy = false;
+let user = null, chats = [], current = null, pending = [], busy = false;
 
 // ---------------------------------------------------------------- login
 const steps = ["s-start", "s-pass", "s-phone"];
@@ -262,22 +308,77 @@ $("f-phone").onsubmit = async (e) => { e.preventDefault(); $("login-err").textCo
 $("f-otp").onsubmit = (e) => { e.preventDefault(); confirmation.confirm($("otp").value.trim()).catch(loginErr); };
 document.querySelectorAll(".back").forEach((b) => (b.onclick = () => { show("s-start"); $("login-err").textContent = ""; }));
 $("b-out").onclick = () => fa.signOut(auth);
+// Google Play / data rules: anyone can delete their account and data from here
+$("b-delete").onclick = async (e) => {
+  e.preventDefault();
+  if (!confirm("Delete your Nova account, your chats and your memories? This cannot be undone.")) return;
+  const uid = user.uid;
+  try {
+    await fa.deleteUser(user);
+  } catch (err) {
+    alert(err.code === "auth/requires-recent-login" ? "For your safety, log out, log in again, then delete the account."
+                                                    : "Couldn't delete the account: " + (err.code || err.message));
+    return;
+  }
+  try { for (const k of Object.keys(localStorage)) if (k.endsWith(uid)) localStorage.removeItem(k); } catch {}
+  alert("Your Nova account and data have been deleted.");
+};
 
 fa.onAuthStateChanged(auth, (u) => {
   user = u;
   $("login").hidden = !!u; $("app").hidden = !u;
+  watchPc(u);
   if (u) { loadChats(); render(); }
 });
 
 // ---------------------------------------------------------------- chats (kept in this browser, per account)
 const key = () => `nova_chats_${user.uid}`;
+function watchPc(u) {
+  if (pcOff) { pcOff(); pcOff = null; }
+  pcOnline = false; $("pcbadge").hidden = $("pcbadge2").hidden = true;
+  if (!u) return;
+  fdb.onValue(fdb.ref(db, ".info/serverTimeOffset"), (snap) => { clockSkew = snap.val() || 0; });
+  let last = null;
+  const judge = () => {  // the PC writes a heartbeat every 30 s; older than 100 s = PC off
+    pcOnline = !!(last && last.online && Date.now() + clockSkew - last.at < 100000);
+    $("pcbadge").hidden = $("pcbadge2").hidden = !pcOnline;
+  };
+  const unsub = fdb.onValue(fdb.ref(db, `nova/${u.uid}/pc`), (snap) => { last = snap.val(); judge(); },
+                            (err) => { console.warn("[nova] PC status unavailable:", err.code || err.message); last = null; judge(); });
+  const tick = setInterval(judge, 15000);
+  pcOff = () => { unsub(); clearInterval(tick); };
+}
+// Ask Nova on the PC: write the question to the inbox, follow the outbox for progress and the answer
+function askPc(text, setStatus) {
+  return new Promise((resolve, reject) => {
+    const base = `nova/${user.uid}`;
+    const id = fdb.push(fdb.ref(db, `${base}/inbox`)).key;
+    const outRef = fdb.ref(db, `${base}/outbox/${id}`), confRef = fdb.ref(db, `${base}/confirm/${id}`);
+    let done = false;
+    const finish = (fn, v) => { if (done) return; done = true; offOut(); offConf(); clearTimeout(timer); fn(v); };
+    const offOut = fdb.onValue(outRef, (snap) => {
+      const v = snap.val(); if (!v) return;
+      if (v.text) { fdb.remove(outRef); finish(resolve, { text: v.text, agents: v.agents || [] }); } else if (v.status) setStatus(v.status);
+    });
+    const offConf = fdb.onValue(confRef, (snap) => {
+      const v = snap.val(); if (!v || !v.question || typeof v.answer === "boolean") return;
+      fdb.set(fdb.ref(db, `${base}/confirm/${id}/answer`), confirm("Nova on your PC asks:\n\n" + v.question));
+    });
+    const timer = setTimeout(() => finish(reject, new Error("Nova on your PC didn't answer in time.")), 240000);
+    fdb.set(fdb.ref(db, `${base}/inbox/${id}`), { text, from: "web", at: fdb.serverTimestamp() })
+      .catch((e) => finish(reject, e));
+  });
+}
+
 function loadChats() {
   try { chats = JSON.parse(localStorage.getItem(key()) || "[]"); } catch { chats = []; }
   try { $("speak").checked = localStorage.getItem("nova_speak") === "1"; } catch {}
   current = null;
 }
 function save() { try { localStorage.setItem(key(), JSON.stringify(chats.slice(0, 50).map((c) => ({ ...c,
-  messages: c.messages.map((m) => ({ ...m, image: undefined })) })))); } catch {} }
+  messages: c.messages.map((m) => ({ ...m, image: undefined, imageData: undefined, parts: undefined,
+    files: (m.files || []).map((f) => ({ name: f.name, kind: f.kind })),
+    pic: m.pic && m.pic.url.startsWith("data:") ? { ...m.pic, url: "" } : m.pic })) })))); } catch {} }
 $("speak").onchange = () => { try { localStorage.setItem("nova_speak", $("speak").checked ? "1" : "0"); } catch {} };
 $("b-new").onclick = () => { current = null; render(); closeSide(); $("input").focus(); };
 
@@ -292,6 +393,7 @@ function render() {
     const del = e.target.dataset.del;
     if (del) { chats = chats.filter((c) => c.id !== del); if (current && current.id === del) current = null; save(); render(); return; }
     current = chats.find((c) => c.id === el.dataset.id); render(); closeSide(); }));
+  showCanvas();
   const t = $("thread");
   if (!current || !current.messages.length) {
     const h = new Date().getHours(), greet = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
@@ -308,13 +410,26 @@ function render() {
   scrollDown();
 }
 function bubble(m, i) {
-  if (m.role === "user") return `<div class="msg user"><div class="bubble">${m.image ? `<img src="${m.image}" alt="">` : ""}${esc(m.text)}</div></div>`;
+  if (m.role === "user") {
+    const fl = (m.files || []).map((f) => f.preview ? `<img src="${f.preview}" alt="">` : `<span class="f">${ICON[f.kind] || "📄"} ${esc(f.name)}</span>`).join("");
+    return `<div class="msg user"><div class="bubble">${m.image ? `<img src="${m.image}" alt="">` : ""}${fl ? `<div class="files">${fl}</div>` : ""}${esc(m.text)}</div></div>`;
+  }
+  if (m.pic) return `<div class="msg nova"><div class="bubble gen">${m.pic.url ? `<img src="${esc(m.pic.url)}" alt="${esc(m.pic.prompt)}">`
+    : `<div class="cap">(Picture not kept after reload)</div>`}<div class="cap">${esc(m.text)}</div>
+    ${m.pic.url ? `<a href="#" data-dl="${i}">⬇ Download</a><a href="${esc(m.pic.url)}" target="_blank" rel="noopener">Open</a>` : ""}</div></div>`;
   const src = (m.sources || []).map((s) => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title || "source")}</a>`).join("");
-  return `<div class="msg nova"><div><div class="bubble" data-i="${i}">${md(m.text)}${src ? `<div class="sources">${src}</div>` : ""}</div>
-    <div class="tools"><button data-copy="${i}">Copy</button><button data-say="${i}">🔊</button></div></div></div>`;
+  const who = m.via === "pc" ? "💻 Nova on your PC" : m.via === "web" ? "🌐 Website Nova (Gemini)" : "";
+  const by = who ? `<div class="by">${who}${(m.agents || []).length ? " · " + esc(m.agents.join(", ")) : ""}</div>` : "";
+  return `<div class="msg nova"><div><div class="bubble" data-i="${i}">${md(m.text)}${src ? `<div class="sources">${src}</div>` : ""}${by}</div>
+    <div class="tools"><button data-copy="${i}">Copy</button><button data-say="${i}">🔊</button><button data-report="${i}" title="Report an offensive, harmful or wrong answer">⚑ Report</button></div></div></div>`;
 }
 document.addEventListener("click", (e) => {
-  const c = e.target.dataset.copy, s = e.target.dataset.say;
+  const c = e.target.dataset.copy, s = e.target.dataset.say, d = e.target.dataset.dl, rp = e.target.dataset.report;
+  if (rp !== undefined) {  // AI-generated content: users can flag answers
+    const body = "I'm reporting this Nova answer as offensive, harmful or wrong.\n\nAnswer: " + current.messages[+rp].text.slice(0, 1500) + "\n\nWhat's wrong:\n";
+    location.href = "mailto:vipulnanaware8@gmail.com?subject=" + encodeURIComponent("Nova: report an answer") + "&body=" + encodeURIComponent(body);
+  }
+  if (d !== undefined) { e.preventDefault(); download(current.messages[+d].pic); }
   if (c !== undefined) navigator.clipboard.writeText(current.messages[+c].text);
   if (s !== undefined) say(current.messages[+s].text);
 });
@@ -325,22 +440,46 @@ function system() {
   const now = new Date().toLocaleString("en-IN", { dateStyle: "full", timeStyle: "short" });
   return `You are Nova, a warm, helpful AI assistant (like ChatGPT). Now: ${now}. The user's name is ${user.displayName || "unknown"}.
 Answer clearly and concisely; use markdown (lists, bold, code blocks) when it helps. Reply in the user's language
-(English, Hindi, Marathi or Hinglish). Use Google Search (when available) for anything current: news, weather, prices, scores.`;
+(English, Hindi, Marathi or Hinglish).
+You have live tools - use them and then ANSWER with the facts, never say you lack real-time access:
+get_weather (weather/mausam), get_news (news/headlines), search_web (anything current: prices, scores, results, shops,
+people, events - one search is usually enough), search_wikipedia (background facts).
+When the user shares a lasting fact or preference (name, city, family, likes), save it with remember, even if they don't say
+"remember". For questions about earlier conversations use search_past_chats.
+CANVAS: for long writing (essays, letters, emails, stories, articles, reports, resumes, plans) or any code longer than
+~15 lines, put the full text in the canvas with open_canvas and reply in chat with ONE short line. When a canvas is open
+and the user asks for changes, call update_canvas with the complete new text, keeping the user's own edits.
+${memoryBlock()}
+Always answer in text. Only call generate_image when the user explicitly asks you to create/draw/make a picture;
+never answer a question with a picture.
+The user can attach files (photos, PDFs, documents, spreadsheets, audio, video, code) - read them carefully.`;
+}
+const IMAGE_TOOL = { functionDeclarations: [{ name: "generate_image",
+  description: "Create a picture from a description. Use a detailed English prompt (subject, style, colours, lighting).",
+  parameters: { type: "OBJECT", properties: { prompt: { type: "STRING" },
+    shape: { type: "STRING", enum: ["square", "portrait", "landscape"] } }, required: ["prompt"] } }] };
+// The picture tool is only offered when the user clearly asks for one - otherwise answers are text only
+const IMAGE_WORDS = /\b(image|images|picture|pictures|pic|pics|photo|photos|drawing|logo|wallpaper|poster|illustration|artwork|painting|sketch|cartoon|avatar)\b/i;
+const MAKE_WORDS = /\b(draw|paint|sketch|generate|create|make|design|bana|banao|banado|banana|chitra)\b/i;
+function wantsImage(text) {
+  text = String(text || "");
+  return /^\s*(draw|paint|sketch)\b/i.test(text) || (IMAGE_WORDS.test(text) && MAKE_WORDS.test(text));
 }
 // Google Search grounding has its own quota (0 on the free tier of new projects) -> on 429 retry without it
-let searchOff = false;
-async function ask(contents) {
+let searchOff = true;
+async function ask(contents, allowImage = false) {
   let last = "";
   for (const m of MODELS) {
     for (let a = 0; a < 2; a++) {
       const useSearch = !searchOff;
       const r = await fetch(AI_URL(m), { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": CONFIG.apiKey },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system() }] }, contents,
-          ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
+          tools: [{ functionDeclarations: [...LIVE_TOOLS, ...(allowImage ? IMAGE_TOOL.functionDeclarations : [])] },
+                  ...(useSearch ? [{ google_search: {} }] : [])],
           generationConfig: { temperature: 0.7 } }) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
       if (r.ok) return r.json();
       last = r.status + " " + (await r.text()).slice(0, 160);
-      if (r.status === 429 && useSearch) { searchOff = true; a--; continue; }
+      if ((r.status === 429 || r.status === 400) && useSearch) { searchOff = true; a--; continue; }
       if (r.status === 404) break;
       if (![0, 429, 500, 503, 504].includes(r.status)) throw new Error(last);
       if (r.status === 500 || r.status === 503) break;  // "high demand" -> next model at once
@@ -350,31 +489,368 @@ async function ask(contents) {
   throw new Error("Nova is busy right now (" + last + ")");
 }
 
+// ---------------------------------------------------------------- live news (free: Google News RSS via rss2json)
+// Google Search grounding has no free quota on this project, so news questions get today's headlines this way
+const NEWS_WORDS = /\b(news|headlines?|headline|khabar|khabre|khabrein|samachar|batmya|breaking)\b|समाचार|खबर|ख़बर|बातम्या/i;
+const NEWS_FILLER = new Set(("news headline headlines top latest today todays today's current breaking india indian in on of " +
+  "about the a an what whats what's is are me give tell show any some aaj ki ka ke ke-baare baare mein me hai " +
+  "khabar khabre khabrein samachar batmya please nova hey from for with and").split(" "));
+function wantsNews(text) { return NEWS_WORDS.test(String(text || "")); }
+function newsFeedUrl(text) {
+  const hindi = /[\u0900-\u097f]/.test(text);
+  const words = String(text).toLowerCase().replace(/[^\p{L}\p{N}\s'-]/gu, " ").split(/\s+/)
+    .filter((w) => w && !NEWS_FILLER.has(w) && !NEWS_WORDS.test(w));
+  const lang = hindi ? "hl=hi&gl=IN&ceid=IN:hi" : "hl=en-IN&gl=IN&ceid=IN:en";
+  return words.length ? `https://news.google.com/rss/search?q=${encodeURIComponent(words.join(" "))}&${lang}`
+                      : `https://news.google.com/rss?${lang}`;
+}
+async function fetchNews(text) {
+  try {
+    const r = await fetch("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent(newsFeedUrl(text)));
+    const j = await r.json();
+    if (j.status !== "ok" || !j.items?.length) return null;
+    const recent = j.items.filter((i) => Date.now() - Date.parse(i.pubDate.replace(" ", "T") + "Z") < 2 * 86400e3);
+    const items = (recent.length >= 3 ? recent : j.items).slice(0, 10);
+    return {
+      block: "[Live headlines fetched just now from Google News, " + new Date().toLocaleString("en-IN") + "]\n" +
+        items.map((i, n) => `${n + 1}. ${i.title} (${i.pubDate} UTC)`).join("\n") +
+        "\nAnswer from these real headlines (summarise the most important ones). Don't say you lack real-time access.",
+      sources: items.slice(0, 4).map((i) => ({ uri: i.link, title: (i.title.split(" - ").pop() || "news").slice(0, 40) })),
+    };
+  } catch { return null; }
+}
+
+// ---------------------------------------------------------------- live tools + memory (same ideas as the PC app)
+const memKey = () => `nova_memory_${user.uid}`;
+function memories() { try { return JSON.parse(localStorage.getItem(memKey()) || "[]"); } catch { return []; } }
+function saveMemories(list) { try { localStorage.setItem(memKey(), JSON.stringify(list.slice(-200))); } catch {} }
+function memoryBlock() {
+  const m = memories();
+  return m.length ? "Things you remember about the user:\n" + m.map((x) => `- ${x.text} (memory #${x.id})`).join("\n") : "";
+}
+const LIVE_TOOLS = [
+  { name: "get_weather", description: "Current weather and the next days' forecast for a city (default: the user's city or Pune).",
+    parameters: { type: "OBJECT", properties: { place: { type: "STRING" } } } },
+  { name: "get_news", description: "Today's real headlines from Google News India, optionally on a topic.",
+    parameters: { type: "OBJECT", properties: { topic: { type: "STRING" } } } },
+  { name: "search_web", description: "Search the internet (DuckDuckGo) and get the top results with snippets: prices, scores, match results, people, events, products, opening hours.",
+    parameters: { type: "OBJECT", properties: { query: { type: "STRING" } }, required: ["query"] } },
+  { name: "search_wikipedia", description: "Look up facts on Wikipedia: people, places, companies, events, tournaments and results.",
+    parameters: { type: "OBJECT", properties: { query: { type: "STRING" } }, required: ["query"] } },
+  { name: "remember", description: "Save a lasting fact about the user for future chats.",
+    parameters: { type: "OBJECT", properties: { fact: { type: "STRING" } }, required: ["fact"] } },
+  { name: "forget_memory", description: "Delete a saved memory by its number.",
+    parameters: { type: "OBJECT", properties: { id: { type: "INTEGER" } }, required: ["id"] } },
+  { name: "open_canvas", description: "Open the side editor (canvas) with a long document or code for the user to read and edit.",
+    parameters: { type: "OBJECT", properties: { title: { type: "STRING" }, content: { type: "STRING", description: "the complete text" },
+      kind: { type: "STRING", enum: ["document", "code"] }, language: { type: "STRING", description: "for code: python, javascript, html..." } },
+      required: ["title", "content"] } },
+  { name: "update_canvas", description: "Replace the open canvas text with a revised complete version.",
+    parameters: { type: "OBJECT", properties: { content: { type: "STRING" }, title: { type: "STRING", description: "new title, only if it changes" } },
+      required: ["content"] } },
+  { name: "search_past_chats", description: "Search the user's earlier conversations with you.",
+    parameters: { type: "OBJECT", properties: { query: { type: "STRING" } }, required: ["query"] } },
+];
+const WMO = { 0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "light drizzle",
+  53: "drizzle", 55: "heavy drizzle", 61: "light rain", 63: "rain", 65: "heavy rain", 80: "light showers", 81: "showers",
+  82: "heavy showers", 95: "thunderstorm", 96: "thunderstorm with hail", 99: "thunderstorm with hail" };
+async function toolWeather(place) {
+  const g = await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=5&name=" + encodeURIComponent(place || "Pune"))).json();
+  const all = g.results || [];
+  const p = all.find((x) => x.country_code === "IN") || all[0];
+  if (!p) return `No place called ${place}.`;
+  const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&timezone=auto&forecast_days=3` +
+    "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m" +
+    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max")).json();
+  const c = w.current, d = w.daily;
+  return `${p.name}, ${p.admin1 || ""} ${p.country || ""} now: ${WMO[c.weather_code] || "?"}, ${c.temperature_2m}°C (feels ${c.apparent_temperature}°C), ` +
+    `humidity ${c.relative_humidity_2m}%, wind ${c.wind_speed_10m} km/h. ` +
+    d.time.map((t, i) => `${["Today", "Tomorrow", t][i]}: ${WMO[d.weather_code[i]] || "?"}, ${d.temperature_2m_min[i]}-${d.temperature_2m_max[i]}°C, rain chance ${d.precipitation_probability_max[i]}%`).join(". ");
+}
+async function toolWiki(query) {
+  const s = await (await fetch("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch=" + encodeURIComponent(query))).json();
+  const hits = s.query?.search || [];
+  if (!hits.length) return "Nothing found on Wikipedia.";
+  const pages = await Promise.all(hits.slice(0, 2).map(async (h) => {
+    const e = await (await fetch("https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exchars=2500&format=json&origin=*&titles=" + encodeURIComponent(h.title))).json();
+    const page = Object.values(e.query?.pages || {})[0] || {};
+    return `${h.title}: ${(page.extract || "").slice(0, 2500)}`;
+  }));
+  liveSources.push(...hits.slice(0, 2).map((h) => ({ uri: "https://en.wikipedia.org/wiki/" + encodeURIComponent(h.title.replace(/ /g, "_")), title: h.title.slice(0, 40) })));
+  return pages.join("\n\n");
+}
+// DuckDuckGo's results page read through r.jina.ai (free, allows browser calls); Bing can't be read from a browser
+async function toolSearch(query) {
+  const r = await fetch("https://r.jina.ai/https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query));
+  if (!r.ok) throw new Error("search " + r.status);
+  const md = await r.text();
+  const out = [];
+  for (const block of md.split("\n## [").slice(1, 8)) {
+    const title = block.slice(0, block.indexOf("](")).replace(/\*\*/g, "");
+    const m = block.match(/uddg=([^&)\s]+)/);
+    const url = m ? decodeURIComponent(m[1]) : "";
+    const snip = block.split("\n").filter((l) => l.startsWith("[") && !l.startsWith("[!") && !l.startsWith("[]"))
+      .map((l) => l.slice(1, l.lastIndexOf("](")).replace(/\*\*/g, "")).pop() || "";
+    out.push(`${out.length + 1}. ${title} - ${snip} [${url}]`);
+    if (url && liveSources.length < 4) liveSources.push({ uri: url, title: (new URL(url).hostname.replace("www.", "")).slice(0, 30) });
+  }
+  return out.length ? `Search results for '${query}':\n` + out.join("\n") : "The search found nothing.";
+}
+let searchCount = 0;
+function toolPastChats(query) {
+  const words = String(query).toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const hits = [];
+  for (const c of chats) for (const m of c.messages) {
+    const t = (m.text || "").toLowerCase();
+    if (c !== current && words.some((w) => t.includes(w))) hits.push(`[${c.title}] ${m.role === "user" ? "User" : "Nova"}: ${m.text.slice(0, 300)}`);
+  }
+  return hits.slice(0, 12).join("\n") || "Nothing found in past chats.";
+}
+let liveSources = [], usedTools = [];
+const TOOL_NAME = { get_weather: "Weather", get_news: "News", search_web: "Web search", search_wikipedia: "Wikipedia",
+  remember: "Memory", forget_memory: "Memory", search_past_chats: "Past chats" };
+async function runTool(call) {
+  const a = call.args || {};
+  const label = TOOL_NAME[call.name];
+  if (label && !usedTools.includes(label)) usedTools.push(label);
+  try {
+    switch (call.name) {
+      case "get_weather": return await toolWeather(a.place);
+      case "get_news": { const n = await fetchNews("news " + (a.topic || "")); if (n) liveSources.push(...n.sources); return n ? n.block : "News unavailable right now."; }
+      case "search_wikipedia": return await toolWiki(a.query || "");
+      case "search_web": return ++searchCount > 3 ? "Search limit reached: answer now from the results you have." : await toolSearch(a.query || "");
+      case "remember": { const m = memories(); const id = (m.at(-1)?.id || 0) + 1; m.push({ id, text: String(a.fact || "").slice(0, 300) }); saveMemories(m); return `Saved as memory #${id}.`; }
+      case "forget_memory": { const m = memories(); saveMemories(m.filter((x) => x.id !== a.id)); return "Forgotten."; }
+      case "search_past_chats": return toolPastChats(a.query || "");
+      case "open_canvas":
+        current.canvas = { title: String(a.title || "Untitled"), content: String(a.content || ""), kind: a.kind === "code" ? "code" : "document",
+                           language: String(a.language || "") };
+        showCanvas(); save(); return "The canvas is open with the text. Reply with one short line only.";
+      case "update_canvas":
+        if (!current.canvas) return "No canvas is open - use open_canvas.";
+        current.canvas.content = String(a.content || ""); if (a.title) current.canvas.title = String(a.title);
+        showCanvas(); save();
+        return "Canvas updated. Reply with one short line saying what changed.";
+      default: return "Unknown tool.";
+    }
+  } catch (e) { return `The ${call.name} service didn't answer (${e.message}).`; }
+}
+const CANVAS_WORDS = /\b(write|draft|compose|rewrite|essay|letter|story|article|report|resume|cv|blog|poem|script|code|program|function|canvas|document|proposal|speech)\b/i;
+const EXT = { python: "py", javascript: "js", typescript: "ts", html: "html", css: "css", java: "java", c: "c", cpp: "cpp", sql: "sql", json: "json", bash: "sh" };
+function showCanvas() {
+  const c = current && current.canvas;
+  $("canvas").hidden = !c; $("app").classList.toggle("with-canvas", !!c);
+  if (!c) return;
+  $("canvas").classList.toggle("code", c.kind === "code");
+  $("cv-title").value = c.title; if ($("cv-body").value !== c.content) $("cv-body").value = c.content;
+}
+let cvTimer = null;
+$("cv-body").oninput = () => { if (!current?.canvas) return; current.canvas.content = $("cv-body").value; clearTimeout(cvTimer); cvTimer = setTimeout(save, 600); };
+$("cv-title").oninput = () => { if (current?.canvas) { current.canvas.title = $("cv-title").value; save(); } };
+$("cv-close").onclick = () => { if (current) { delete current.canvas; save(); } showCanvas(); };
+$("cv-copy").onclick = () => navigator.clipboard.writeText($("cv-body").value);
+$("cv-dl").onclick = () => {
+  const c = current.canvas; const ext = c.kind === "code" ? (EXT[(c.language || "").toLowerCase()] || "txt") : "md";
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([$("cv-body").value], { type: "text/plain" }));
+  a.download = (c.title || "nova").replace(/[^\w\- ]+/g, "").trim() + "." + ext; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+const TOOL_LABEL = { open_canvas: "Writing in the canvas…", update_canvas: "Updating the canvas…", search_web: "Searching the web…", get_weather: "Checking the weather…", get_news: "Getting today's headlines…", search_wikipedia: "Searching Wikipedia…",
+  remember: "Saving to memory…", search_past_chats: "Searching past chats…" };
+
 async function send(text) {
   text = (text ?? $("input").value).trim();
-  if ((!text && !image) || busy) return;
-  if (!current) { current = { id: crypto.randomUUID(), title: (text || "Photo").slice(0, 48), messages: [] }; chats.unshift(current); }
-  const img = image; clearImage();
-  current.messages.push({ role: "user", text: text || "What is in this photo?", image: img?.url, imageData: img });
+  if ((!text && !pending.length) || busy) return;
+  if (pending.some((f) => f.loading)) { alert("Still reading a file — one moment."); return; }
+  if (!current) { current = { id: crypto.randomUUID(), title: (text || pending[0].name).slice(0, 48), messages: [] }; chats.unshift(current); }
+  const files = pending; clearFiles();
+  current.messages.push({ role: "user", text: text || "Please look at the attached file(s).", files, parts: fileParts(files) });
   $("input").value = ""; grow(); render();
   const t = $("thread");
   t.insertAdjacentHTML("beforeend", `<div class="msg nova" id="thinking"><div class="bubble"><span class="dots"><i></i><i></i><i></i></span></div></div>`);
   scrollDown(); busy = true; document.querySelectorAll(".orb").forEach((o) => o.classList.add("busy"));
   try {
-    const contents = current.messages.slice(-20).map((m) => ({ role: m.role === "user" ? "user" : "model",
-      parts: [...(m.imageData ? [{ inlineData: { mimeType: m.imageData.mime, data: m.imageData.b64 } }] : []), { text: m.text }] }));
-    const res = await ask(contents);
-    const cand = (res.candidates || [])[0] || {};
-    const answer = (cand.content?.parts || []).map((p) => p.text || "").join("").trim() || "Sorry, I didn't get an answer.";
-    const sources = (cand.groundingMetadata?.groundingChunks || []).map((c) => c.web).filter(Boolean).slice(0, 4);
-    current.messages.push({ role: "nova", text: answer, sources });
-    current.messages.forEach((m) => delete m.imageData);
+    const recent = current.messages.filter((m) => !m.pic).slice(-20);
+    // files stay in memory for follow-up questions; only the last few messages' files are re-sent
+    const contents = recent.map((m, i) => ({ role: m.role === "user" ? "user" : "model",
+      parts: [...(i >= recent.length - 6 ? m.parts || [] : []), { text: m.text }] }));
+    if (current.canvas) {
+      contents[contents.length - 1].parts.push({ text: `[The canvas "${current.canvas.title}" is open and currently contains:]\n` +
+        current.canvas.content.slice(0, 30000) + "\n[End of canvas. Use update_canvas to change it; keep the user's edits.]" });
+    }
+    let news = null;
+    if (wantsNews(text)) {
+      $("thinking").querySelector(".bubble").innerHTML = `<span class="dots"><i></i><i></i><i></i></span> Getting today's headlines…`;
+      news = await fetchNews(text);
+      if (news) contents[contents.length - 1].parts.push({ text: news.block });
+    }
+    if (pcOnline && !files.length && !wantsImage(text) && !current.canvas && !CANVAS_WORDS.test(text)) {  // one brain: Nova on the owner's PC answers
+      const bubbleEl = $("thinking").querySelector(".bubble");
+      const res = await askPc(text, (st) => (bubbleEl.innerHTML = `<span class="dots"><i></i><i></i><i></i></span> ${esc(st)}`));
+      const answer = res.text;
+      current.messages.push({ role: "nova", text: answer, sources: [], via: "pc", agents: res.agents });
+      save(); render(); typeOut(); if ($("speak").checked) say(answer);
+      return;
+    }
+    let res = await ask(contents, wantsImage(text));
+    let cand = (res.candidates || [])[0] || {};
+    let parts = cand.content?.parts || [];
+    if (!parts.some((p) => (p.text || "").trim() || p.functionCall)) {  // empty answer: try once more, plain
+      searchOff = true;
+      res = await ask(contents, false);
+      cand = (res.candidates || [])[0] || {};
+      parts = cand.content?.parts || [];
+    }
+    liveSources = []; searchCount = 0; usedTools = [];
+    for (let round = 0; round < 5; round++) {
+      const calls = parts.filter((p) => p.functionCall).map((p) => p.functionCall).filter((c) => c.name !== "generate_image");
+      if (!calls.length) break;
+      $("thinking").querySelector(".bubble").innerHTML = `<span class="dots"><i></i><i></i><i></i></span> ${TOOL_LABEL[calls[0].name] || "Working…"}`;
+      contents.push(cand.content);  // keep the model turn unchanged (it carries thought signatures)
+      const results = await Promise.all(calls.map(runTool));
+      contents.push({ role: "user", parts: calls.map((c, i) => ({ functionResponse: { name: c.name, response: { result: results[i] } } })) });
+      res = await ask(contents, wantsImage(text));
+      cand = (res.candidates || [])[0] || {};
+      parts = cand.content?.parts || [];
+    }
+    const call = parts.find((p) => p.functionCall)?.functionCall;
+    if (call && call.name === "generate_image" && wantsImage(text)) {
+      const args = call.args || {};
+      $("thinking").querySelector(".bubble").innerHTML = `<span class="dots"><i></i><i></i><i></i></span> Painting your picture…`;
+      const pic = await makeImage(String(args.prompt || text), args.shape || "square");
+      current.messages.push({ role: "nova", text: `Here's your picture (made with ${pic.service}).`, pic });
+      save(); render(); return;
+    }
+    const answer = parts.map((p) => p.text || "").join("").trim() ||
+      `Sorry, I couldn't get an answer${cand.finishReason && cand.finishReason !== "STOP" ? " (" + cand.finishReason.toLowerCase() + ")" : ""}. Please try again.`;
+    const sources = news ? news.sources : liveSources.length ? liveSources.slice(0, 4)
+      : (cand.groundingMetadata?.groundingChunks || []).map((c) => c.web).filter(Boolean).slice(0, 4);
+    current.messages.push({ role: "nova", text: answer, sources, via: "web", agents: usedTools });
     save(); render(); typeOut(); if ($("speak").checked) say(answer);
   } catch (e) {
     $("thinking")?.remove();
     current.messages.push({ role: "nova", text: "⚠️ " + e.message }); render();
   } finally { busy = false; document.querySelectorAll(".orb").forEach((o) => o.classList.remove("busy")); }
 }
+
+// ---------------------------------------------------------------- pictures
+const IMAGE_MODELS = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"];
+let geminiImagesOff = false;   // free projects have 0 image quota -> don't keep asking
+async function makeImage(prompt, shape) {
+  const ratio = shape === "portrait" ? "3:4" : shape === "landscape" ? "4:3" : "1:1";
+  if (!geminiImagesOff) {
+    for (const m of IMAGE_MODELS) {
+      const r = await fetch(AI_URL(m), { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": CONFIG.apiKey },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: ratio } } }) }).catch(() => null);
+      if (!r) break;
+      if (r.ok) {
+        const inline = ((await r.json()).candidates?.[0]?.content?.parts || []).find((p) => p.inlineData)?.inlineData;
+        if (inline) return { url: `data:${inline.mimeType};base64,${inline.data}`, prompt, service: "Gemini" };
+      } else if (r.status === 429 || r.status === 403) { geminiImagesOff = true; break; }
+    }
+  }
+  const [w, h] = shape === "portrait" ? [832, 1216] : shape === "landscape" ? [1216, 832] : [1024, 1024];
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 900))}?width=${w}&height=${h}&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`;
+  await new Promise((ok, bad) => { const im = new Image(); im.onload = ok; im.onerror = () => bad(new Error("The picture service didn't answer. Try again.")); im.src = url; });
+  return { url, prompt, service: "Pollinations (free)" };
+}
+async function download(pic) {
+  const name = "nova-" + pic.prompt.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+  try {
+    const blob = await (await fetch(pic.url)).blob();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = name + (blob.type.includes("png") ? ".png" : ".jpg"); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch { window.open(pic.url, "_blank"); }
+}
+
+// ---------------------------------------------------------------- attachments (any file type)
+const ICON = { image: "🖼️", pdf: "📕", audio: "🎵", video: "🎬", document: "📝", text: "📄", other: "📦" };
+const INLINE_MAX = 18 * 1024 * 1024;   // Gemini's request limit (~20 MB) incl. everything else
+const TEXT_EXT = /\.(txt|md|csv|tsv|json|xml|html?|css|m?js|ts|tsx|jsx|py|java|kt|c|h|cpp|cs|go|rs|rb|php|swift|sql|sh|bat|ps1|ya?ml|toml|ini|cfg|log|srt|vtt|tex|dart|lua|r|scss|vue|svelte|ipynb)$/i;
+const OFFICE_EXT = /\.(docx|xlsx|pptx|odt|ods|odp|docm|xlsm|pptm)$/i;
+function kindOf(f) {
+  const t = f.type || "";
+  if (t.startsWith("image/")) return "image";
+  if (t === "application/pdf" || /\.pdf$/i.test(f.name)) return "pdf";
+  if (t.startsWith("audio/")) return "audio";
+  if (t.startsWith("video/")) return "video";
+  if (OFFICE_EXT.test(f.name)) return "document";
+  if (t.startsWith("text/") || TEXT_EXT.test(f.name)) return "text";
+  return "other";
+}
+function addFiles(list) {
+  for (const f of list) {
+    const item = { name: f.name, kind: kindOf(f), size: f.size, mime: f.type || "application/octet-stream", loading: true };
+    pending.push(item); drawPending();
+    readFile(f, item).catch((e) => { item.text = `(Couldn't read this file: ${e.message})`; })
+      .finally(() => { item.loading = false; drawPending(); });
+  }
+}
+async function readFile(f, item) {
+  if (["image", "pdf", "audio", "video"].includes(item.kind)) {
+    const total = pending.reduce((s, p) => s + (p.b64 ? p.size : 0), 0);
+    if (f.size + total > INLINE_MAX) { item.text = `(Too large to send from the website: ${(f.size / 1048576).toFixed(1)} MB; the limit is 18 MB in total. Use the Nova PC app for big files.)`; return; }
+    const url = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => bad(r.error); r.readAsDataURL(f); });
+    item.b64 = String(url).split(",")[1];
+    if (item.kind === "image") item.preview = url;
+    return;
+  }
+  if (item.kind === "text") { item.text = (await f.text()).slice(0, 60000); return; }
+  if (item.kind === "document") { item.text = (await officeText(f)).slice(0, 60000); return; }
+  item.text = "(Binary file: its contents can't be read. Only the name and size are known.)";
+}
+function xmlText(xml, paraTags) {
+  for (const tag of paraTags) xml = xml.split(`</${tag}>`).join("\n");
+  const d = document.createElement("textarea"); d.innerHTML = xml.replace(/<(w:tab|text:tab)\s*\/>/g, "\t").replace(/<[^>]+>/g, "");
+  return d.value.replace(/\n{3,}/g, "\n\n").trim();
+}
+async function officeText(f) {
+  const zip = await JSZip.loadAsync(await f.arrayBuffer());
+  const read = (n) => zip.file(n) ? zip.file(n).async("string") : Promise.resolve("");
+  const num = (n) => +((n.match(/(\d+)\.xml$/) || [0, 0])[1]);
+  const names = Object.keys(zip.files);
+  const ext = f.name.toLowerCase().split(".").pop();
+  if (ext.startsWith("doc")) return xmlText(await read("word/document.xml"), ["w:p"]);
+  if (ext.startsWith("ppt")) {
+    const slides = names.filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => num(a) - num(b));
+    return (await Promise.all(slides.map(async (n, i) => `--- Slide ${i + 1} ---\n` + xmlText(await read(n), ["a:p"])))).join("\n");
+  }
+  if (ext.startsWith("xls")) {
+    const unesc = (s) => xmlText(s, []);
+    const shared = [...(await read("xl/sharedStrings.xml")).matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => unesc(m[1]));
+    const sheetNames = [...(await read("xl/workbook.xml")).matchAll(/<sheet [^>]*name="([^"]+)"/g)].map((m) => unesc(m[1]));
+    const sheets = names.filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => num(a) - num(b));
+    const out = [];
+    for (const [i, n] of sheets.entries()) {
+      const rows = [...(await read(n)).matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].slice(0, 3000).map((r) =>
+        [...r[1].matchAll(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map(([, attrs, body = ""]) => {
+          const v = (body.match(/<v>([\s\S]*?)<\/v>/) || [])[1], t = (attrs.match(/\bt="(\w+)"/) || [])[1];
+          if (t === "s" && v != null) return shared[+v] ?? "";
+          if (t === "inlineStr") return unesc(body);
+          return v != null ? unesc(v) : "";
+        }).join("\t"));
+      out.push(`--- Sheet: ${sheetNames[i] || "Sheet" + (i + 1)} ---\n` + rows.join("\n"));
+    }
+    return out.join("\n");
+  }
+  return xmlText(await read("content.xml"), ["text:p", "text:h", "table:table-row"]);
+}
+function fileParts(files) {
+  const parts = [], blocks = [];
+  for (const f of files) {
+    if (f.b64) parts.push({ inlineData: { mimeType: f.mime || "application/octet-stream", data: f.b64 } });
+    else blocks.push(`<file name="${f.name}" type="${f.kind}" size="${f.size} bytes">\n${f.text || ""}\n</file>`);
+  }
+  if (blocks.length) parts.push({ text: "The user attached these files:\n" + blocks.join("\n") });
+  return parts;
+}
+function drawPending() {
+  $("attach").hidden = !pending.length;
+  $("attach").innerHTML = pending.map((f, i) => `<div class="chipf">${f.preview ? `<img src="${f.preview}" alt="">` : ICON[f.kind]}
+    <span>${f.loading ? "Reading… " : ""}${esc(f.name)}</span><button data-rm="${i}" title="Remove">✕</button></div>`).join("");
+  $("attach").querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => { pending.splice(+b.dataset.rm, 1); drawPending(); }));
+}
+function clearFiles() { pending = []; drawPending(); $("file").value = ""; }
 function typeOut() {   // reveal the newest reply word by word
   const el = [...document.querySelectorAll(".nova .bubble")].pop(); if (!el) return;
   const html = el.innerHTML, words = el.textContent.split(/(\s+)/); let n = 0; el.textContent = "";
@@ -388,15 +864,14 @@ $("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shif
 const grow = () => { const i = $("input"); i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 180) + "px"; };
 $("input").addEventListener("input", grow);
 $("b-file").onclick = () => $("file").click();
-$("file").onchange = () => {
-  const f = $("file").files[0]; if (!f) return;
-  const r = new FileReader();
-  r.onload = () => { image = { url: r.result, mime: f.type || "image/jpeg", b64: String(r.result).split(",")[1] };
-    $("attach-img").src = r.result; $("attach-name").textContent = f.name; $("attach").hidden = false; };
-  r.readAsDataURL(f);
-};
-function clearImage() { image = null; $("attach").hidden = true; $("file").value = ""; }
-$("b-unattach").onclick = clearImage;
+$("file").onchange = () => { addFiles([...$("file").files]); $("file").value = ""; };
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => { if (user && e.dataTransfer?.types.includes("Files")) { dragDepth++; $("drop").hidden = false; } });
+window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => { e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
+  if (user && e.dataTransfer?.files.length) addFiles([...e.dataTransfer.files]); });
+$("input").addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null;
 $("b-mic").onclick = () => {

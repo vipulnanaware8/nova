@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete Nova Account</title>
+<style>
+  :root { --bg: #f7f7fb; --text: #1c1c28; --muted: #5d5d73; --accent: #5e5ce6; --danger: #e5484d; --card: #fff; --line: #e2e2ec; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14141f; --text: #ececf4; --muted: #9a9ab0; --accent: #9d86ff; --card: #1f1f2e; --line: #2b2b3c; } }
+  body { margin: 0 auto; max-width: 640px; padding: 32px 16px 64px; background: var(--bg); color: var(--text);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 26px; margin: 0 0 8px; } h2 { font-size: 18px; margin-top: 28px; }
+  .muted { color: var(--muted); } a { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin-top: 16px; }
+  input { width: 100%; box-sizing: border-box; font: inherit; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
+          background: var(--bg); color: var(--text); margin: 6px 0; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 11px 18px; cursor: pointer; }
+  .danger { background: var(--danger); color: #fff; } .plain { background: var(--line); color: var(--text); }
+  #msg { margin-top: 10px; }
+</style>
+</head>
+<body>
+<h1>Delete your Nova account</h1>
+<p>You can delete your Nova account and its data at any time. Deletion is permanent.</p>
+
+<h2>In the Android app</h2>
+<ol>
+<li>Open Nova and tap <strong>Settings</strong> (top right).</li>
+<li>Tap <strong>Delete my account and data</strong>, then <strong>Delete</strong>.</li>
+</ol>
+<p class="muted">This deletes your sign-in account and wipes your memories, chat history and settings from the phone.</p>
+
+<h2>Here on the web</h2>
+<div class="card">
+  <p style="margin-top:0">Sign in with the email and password of your Nova account, then delete it. (Signed in with Google
+  or a phone number? Use the app, or the website menu → Delete account.)</p>
+  <input id="email" type="email" placeholder="Email" autocomplete="email">
+  <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+  <button class="danger" id="go">Delete my account</button>
+  <div id="msg" class="muted"></div>
+</div>
+
+<h2>What is deleted</h2>
+<ul>
+<li>Your Nova sign-in account (email or phone number, name, password hash) — immediately.</li>
+<li>Chats and memories saved in this browser or on the phone — immediately, on that device.</li>
+<li>Nova keeps no other copy of your conversations. Requests already processed by Google Gemini follow Google's own
+retention rules.</li>
+</ul>
+<p>Questions: <a href="mailto:vipulnanaware8@gmail.com">vipulnanaware8@gmail.com</a> · <a href="privacy.html">Privacy policy</a></p>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, deleteUser } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  const app = initializeApp({ apiKey: "AIzaSyD9IiqVh8KLL5ZAbrlLnFDDEbhKlMC7EW8", authDomain: "nova-assistant-1014430.firebaseapp.com",
+                              projectId: "nova-assistant-1014430" });
+  const auth = getAuth(app);
+  const msg = (t) => (document.getElementById("msg").textContent = t);
+  document.getElementById("go").onclick = async () => {
+    const email = document.getElementById("email").value.trim(), pw = document.getElementById("pw").value;
+    if (!email || !pw) return msg("Enter your email and password.");
+    try {
+      const { user } = await signInWithEmailAndPassword(auth, email, pw);
+      const uid = user.uid;
+      await deleteUser(user);
+      try { for (const k of Object.keys(localStorage)) if (k.endsWith(uid)) localStorage.removeItem(k); } catch {}
+      msg("Your Nova account has been deleted.");
+    } catch (e) {
+      msg(e.code === "auth/invalid-credential" ? "Wrong email or password." : "Couldn't delete: " + (e.code || e.message));
+    }
+  };
+</script>
+</body>
+</html>
