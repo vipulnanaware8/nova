@@ -41,23 +41,35 @@ object NovaBrain {
 
   /** One user turn (text, optionally with a photo). Returns Nova's reply. Call off the main thread. */
   @Synchronized
-  fun ask(ctx: Context, text: String, imageBase64: String? = null, imageMime: String? = null, ui: Ui): String {
+  fun ask(ctx: Context, text: String, imageBase64: String? = null, imageMime: String? = null, ui: Ui,
+          files: List<Attachments.Att> = emptyList()): String {
+    // One brain: plain questions go to Nova on the owner's PC when it's online (same memory, skills, PC control)
+    if (imageBase64.isNullOrEmpty() && files.isEmpty() && text.isNotBlank()) {
+      PcRelay.ask(ctx, text, ui)?.let { reply ->
+        ChatLog.add(ctx, "user", text)
+        ChatLog.add(ctx, "nova", reply)
+        return reply
+      }
+    }
     val key = Gemini.access(ctx) ?: return "Please add your Gemini API key in Nova's settings first."
     if (System.currentTimeMillis() - lastTurn > FORGET_AFTER_MS) history.clear()
     val parts = JSONArray()
     if (!imageBase64.isNullOrEmpty()) {
       parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", imageMime ?: "image/jpeg").put("data", imageBase64)))
     }
-    parts.put(JSONObject().put("text", text.ifBlank { "What is this?" }))
+    val fileParts = Attachments.parts(files)
+    for (i in 0 until fileParts.length()) parts.put(fileParts.get(i))
+    parts.put(JSONObject().put("text", text.ifBlank { if (files.isEmpty()) "What is this?" else "Please look at the attached file(s)." }))
     history.add(JSONObject().put("role", "user").put("parts", parts))
     trim()
 
+    var searches = 0  // the lite model otherwise re-searches many times for one question
     try {
       for (step in 0 until MAX_STEPS) {
         val body = JSONObject()
           .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(ctx)))))
           .put("contents", JSONArray(history))
-          .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", PhoneTools.declarations())))
+          .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", PhoneTools.declarations(ctx))))
           .put("generationConfig", JSONObject().put("temperature", 0.7))
         val response = Gemini.generate(key, body)
         val content = response.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
@@ -69,14 +81,20 @@ object NovaBrain {
         val calls = (0 until modelParts.length()).mapNotNull { modelParts.optJSONObject(it)?.optJSONObject("functionCall") }
         if (calls.isEmpty()) {
           lastTurn = System.currentTimeMillis()
-          return Gemini.textOf(response).ifBlank { "Done." }
+          val reply = Gemini.textOf(response).ifBlank { "Done." }
+          ChatLog.add(ctx, "user", text)
+          ChatLog.add(ctx, "nova", reply)
+          return reply
         }
         val results = JSONArray()
         for (call in calls) {
           val name = call.optString("name")
           val args = call.optJSONObject("args") ?: JSONObject()
           ui.status(PhoneTools.describe(name, args))
-          val result = try {
+          if (name == "web_search") searches++
+          val result = if (name == "web_search" && searches > 3) {
+            "Search limit reached: answer now from the results you already have."
+          } else try {
             PhoneTools.run(ctx, name, args, ui)
           } catch (e: Exception) {
             Log.w(TAG, "tool $name failed", e)
@@ -129,8 +147,10 @@ object NovaBrain {
       append("Reply in the user's language: English, Hindi or Hinglish (Roman script), or Marathi. ")
       append("Use the tools to act on the phone (calls, SMS, WhatsApp, alarms, timers, reminders, apps, flashlight, volume, maps, music, Gmail, Calendar). ")
       append("The app asks the user to confirm risky actions itself, so just call the tool. ")
-      append("For anything current (news, weather, prices, sports, opening hours) use web_search. ")
-      append("If the user shares a photo, describe or answer about it. ")
+      append("You have live tools: get_weather for weather, get_news for news, web_search for anything else current or factual (scores, prices, people, events). Use them and then ANSWER with the facts; never say you lack real-time access. ")
+      append("When the user shares a lasting fact or preference, save it with remember, even if they don't say 'remember'. For questions about earlier conversations use search_past_chats. ")
+      append("If the user shares a photo or attaches files (PDF, documents, spreadsheets, audio, video, code), read them carefully and answer about them; for long documents you may use a few more sentences. ")
+      append("Always answer in words. Only call generate_image when the user explicitly asks you to draw, make or create a picture, logo or wallpaper; never answer a question with a picture. ")
       append("If something needs Google sign-in or a permission that's missing, say so simply. ")
       if (memories.isNotEmpty()) append("Things the user asked you to remember: ${memories.joinToString("; ")}. ")
     }
@@ -149,6 +169,10 @@ object Memory {
     val list = all(ctx).toMutableList()
     if (fact.isNotBlank() && fact !in list) list.add(fact.trim())
     prefs(ctx).edit().putString("facts", JSONArray(list.takeLast(50)).toString()).apply()
+  }
+
+  fun clear(ctx: Context) {
+    prefs(ctx).edit().clear().apply()
   }
 
   fun forget(ctx: Context, text: String): Int {

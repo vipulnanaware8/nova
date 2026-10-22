@@ -24,8 +24,17 @@ declare class NovaPhoneModule extends NativeModule<NovaPhoneModuleEvents> {
   listenNow(): boolean;
   cancel(): void;
   ask(text: string, imageBase64: string | null, imageMime: string | null): Promise<string>;
+  /** filesJson: JSON [{uri, name, mime, size}] of picked files (any type). */
+  askFiles(text: string, filesJson: string): Promise<string>;
   answerConfirm(id: string, ok: boolean): void;
   resetChat(): void;
+  /** Forget memories, chat log, personal key and Google account on this phone (account deletion). */
+  wipeData(): void;
+  isPlayBuild(): boolean;
+  /** One brain: send questions to Nova on the PC when it's online (default on). */
+  setUsePc(on: boolean): void;
+  pcBrainEnabled(): boolean;
+  pcOnline(): Promise<boolean>;
   setPersonality(assistantName: string, persona: string): void;
   memories(): string[];
   canDrawOverlays(): boolean;

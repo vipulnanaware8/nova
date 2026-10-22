@@ -26,4 +26,16 @@ dependencies {
   implementation 'com.squareup.okhttp3:okhttp:4.12.0'
   // Gmail / Calendar access tokens for the account chosen with Continue with Google
   implementation 'com.google.android.gms:play-services-auth:21.4.0'
+  // App Check (same Firebase BOM as @react-native-firebase 26.4.0): Play Integrity in Play builds, debug otherwise
+  implementation platform('com.google.firebase:firebase-bom:34.18.0')
+  implementation 'com.google.firebase:firebase-appcheck-playintegrity'
+  implementation 'com.google.firebase:firebase-appcheck-debug'
+  // one brain: the signed-in user's ID token for the PC relay (same native SDK @react-native-firebase/auth uses)
+  implementation 'com.google.firebase:firebase-auth'
+}
+
+// firebase-auth 24.x (from firebase-bom 34.18.0, same as @react-native-firebase 26.4.0) ships Kotlin 2.3 metadata;
+// this project compiles with Kotlin 2.1. Its API is plain Java-style, so skipping the metadata version check is safe.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+  compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
 }

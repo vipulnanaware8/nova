@@ -132,6 +132,11 @@ class NovaPhoneModule : Module() {
       NovaBrain.ask(context, text, imageBase64, imageMime, AppBridge)
     }
 
+    // filesJson: [{uri, name, mime, size}] from the document picker (any file type)
+    AsyncFunction("askFiles") { text: String, filesJson: String ->
+      NovaBrain.ask(context, text, null, null, AppBridge, Attachments.load(context, filesJson))
+    }
+
     Function("answerConfirm") { id: String, ok: Boolean ->
       AppBridge.answer(id, ok)
     }
@@ -139,6 +144,30 @@ class NovaPhoneModule : Module() {
     Function("setPersonality") { assistantName: String, persona: String ->
       WakeSettings.setPersonality(context, assistantName, persona)
       NovaBrain.reset()
+    }
+
+    Function("setUsePc") { on: Boolean ->
+      PcRelay.setEnabled(context, on)
+    }
+
+    Function("pcBrainEnabled") {
+      PcRelay.enabled(context)
+    }
+
+    AsyncFunction("pcOnline") {
+      PcRelay.pcOnline(context)
+    }
+
+    Function("isPlayBuild") {
+      AppCheck.isPlayBuild(context)
+    }
+
+    // "Delete my account & data": everything Nova keeps on this phone
+    Function("wipeData") {
+      NovaBrain.reset()
+      Memory.clear(context)
+      ChatLog.clear(context)
+      WakeSettings.clearPersonalKey(context)
     }
 
     Function("resetChat") {

@@ -2,6 +2,7 @@
 // PC's Nova Sync server checks. The library's native part only exists in the installed Nova app,
 // so it is loaded lazily (importing it in Expo Go would crash the app).
 import { TurboModuleRegistry } from 'react-native';
+import { isPlayBuild } from './support';
 
 type Lib = typeof import('@react-native-google-signin/google-signin');
 
@@ -44,10 +45,10 @@ export async function googleIdToken(webClientId: string): Promise<string | null>
 
 // ------------------------------------------------------------ Nova on the phone (no PC)
 
-export const GOOGLE_SCOPES = [
-  'https://www.googleapis.com/auth/gmail.modify',
-  'https://www.googleapis.com/auth/calendar',
-];
+// The Play build asks for Calendar only: Gmail is a "restricted" scope that needs a paid security review (CASA)
+export const GOOGLE_SCOPES = isPlayBuild
+  ? ['https://www.googleapis.com/auth/calendar']
+  : ['https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/calendar'];
 
 export type GoogleProfile = { email: string; name: string };
 

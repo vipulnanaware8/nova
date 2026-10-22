@@ -124,6 +124,15 @@ export async function resetPassword(email: string): Promise<void> {
   await a.sendPasswordResetEmail(a.getAuth(), email.trim());
 }
 
+/** Delete the Firebase account (Play policy: in-app account deletion). Throws 'auth/requires-recent-login'
+ * when the last sign-in is old - the user signs in again and retries. */
+export async function deleteFirebaseAccount(): Promise<void> {
+  if (!firebaseReady) return;
+  const a = auth();
+  const user = a.getAuth().currentUser;
+  if (user) await a.deleteUser(user);
+}
+
 export async function firebaseLogout(): Promise<void> {
   if (!firebaseReady) return;
   try {

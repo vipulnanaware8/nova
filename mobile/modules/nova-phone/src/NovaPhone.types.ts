@@ -7,7 +7,7 @@ export type PhoneNotification = {
 };
 
 export type NovaEvent = {
-  type: 'listening' | 'thinking' | 'heard' | 'tool' | 'reply' | 'confirm' | 'idle' | 'level';
+  type: 'listening' | 'thinking' | 'heard' | 'tool' | 'reply' | 'confirm' | 'idle' | 'level' | 'image';
   text: string;
   id: string;
 };

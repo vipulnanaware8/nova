@@ -23,7 +23,8 @@ class GeminiException(message: String, val status: Int) : IOException(message)
  */
 object Gemini {
   /** How to reach Gemini: Firebase AI Logic (firebaseProject set) or the Gemini API with the owner's key. */
-  data class Access(val apiKey: String, val firebaseProject: String?, val pkg: String, val cert: String)
+  data class Access(val apiKey: String, val firebaseProject: String?, val pkg: String, val cert: String,
+                    val ctx: Context? = null)
 
   // fastest first; the others are fallbacks when Google is overloaded (503), rate-limits (429)
   // or doesn't offer a model to this project (404)
@@ -35,7 +36,9 @@ object Gemini {
     fun str(name: String): String? = res.getIdentifier(name, "string", ctx.packageName).takeIf { it != 0 }?.let { res.getString(it) }
     val fbKey = str("google_api_key")
     val project = str("project_id")
-    if (!fbKey.isNullOrBlank() && !project.isNullOrBlank()) return Access(fbKey, project, ctx.packageName, certSha1(ctx))
+    if (!fbKey.isNullOrBlank() && !project.isNullOrBlank()) {
+      return Access(fbKey, project, ctx.packageName, certSha1(ctx), ctx.applicationContext)
+    }
     val own = WakeSettings.geminiKey(ctx) ?: return null
     return Access(own, null, ctx.packageName, "")
   }
@@ -56,7 +59,7 @@ object Gemini {
 
   private val client = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(60, TimeUnit.SECONDS)
+    .readTimeout(90, TimeUnit.SECONDS)  // image models and big files are slow
     .build()
 
   fun generate(key: Access, body: JSONObject): JSONObject {
@@ -78,6 +81,9 @@ object Gemini {
     throw last ?: IOException("Gemini is unavailable")
   }
 
+  /** One call to one model (no fallbacks), e.g. an image model. */
+  fun postModel(key: Access, model: String, body: JSONObject): JSONObject = post(key, model, body)
+
   private fun post(key: Access, model: String, body: JSONObject): JSONObject {
     val url = if (key.firebaseProject != null) {
       "https://firebasevertexai.googleapis.com/v1beta/projects/${key.firebaseProject}/models/$model:generateContent"
@@ -90,6 +96,7 @@ object Gemini {
     if (key.firebaseProject != null) {
       builder.header("X-Android-Package", key.pkg)
       if (key.cert.isNotEmpty()) builder.header("X-Android-Cert", key.cert)
+      key.ctx?.let { AppCheck.token(it) }?.let { builder.header("X-Firebase-AppCheck", it) }
     }
     val request = builder.post(body.toString().toRequestBody("application/json".toMediaType())).build()
     client.newCall(request).execute().use { r ->

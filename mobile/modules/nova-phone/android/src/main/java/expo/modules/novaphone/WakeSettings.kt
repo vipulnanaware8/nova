@@ -30,6 +30,11 @@ object WakeSettings {
 
   fun geminiKey(context: Context): String? = prefs(context).getString("gemini", null)?.let { decrypt(it) }
 
+  /** Forget the personal Gemini key, the Google account and the user's name (account deletion). */
+  fun clearPersonalKey(context: Context) {
+    prefs(context).edit().remove("gemini").remove("google_email").remove("user_name").apply()
+  }
+
   // ---------------------------------------------------------------- account
 
   fun setGoogleAccount(context: Context, email: String, name: String) {

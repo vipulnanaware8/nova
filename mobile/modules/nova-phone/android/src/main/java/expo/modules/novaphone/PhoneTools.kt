@@ -37,6 +37,20 @@ import org.json.JSONObject
 /** Everything Nova can do on the phone by herself (Gemini function calling). */
 object PhoneTools {
   const val GOOGLE_SCOPES = "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar"
+  // Play build: Gmail is a "restricted" scope (paid CASA security review), so only Calendar is asked for
+  private const val PLAY_SCOPES = "https://www.googleapis.com/auth/calendar"
+  private val PLAY_HIDDEN = setOf("call", "send_sms", "gmail_search", "gmail_read", "gmail_send")
+
+  fun scopes(ctx: Context) = if (AppCheck.isPlayBuild(ctx)) PLAY_SCOPES else GOOGLE_SCOPES
+
+  /** The tools this build offers (the Play build has no SMS/calls - Play allows those only for default apps). */
+  fun declarations(ctx: Context): JSONArray {
+    val all = declarations()
+    if (!AppCheck.isPlayBuild(ctx)) return all
+    val out = JSONArray()
+    for (i in 0 until all.length()) if (all.getJSONObject(i).optString("name") !in PLAY_HIDDEN) out.put(all.getJSONObject(i))
+    return out
+  }
 
   private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 
@@ -64,7 +78,12 @@ object PhoneTools {
     .put(fn("navigate", "Start Google Maps directions to a place.", listOf(Triple("destination", "string", "place or address")), listOf("destination")))
     .put(fn("play_media", "Play a song, video or artist on YouTube.", listOf(Triple("query", "string", "what to play")), listOf("query")))
     .put(fn("open_website", "Open a website in the browser.", listOf(Triple("url", "string", "address")), listOf("url")))
-    .put(fn("web_search", "Search the web for current information: news, weather, prices, scores, facts.", listOf(Triple("query", "string", "search question")), listOf("query")))
+    .put(fn("web_search", "Search the internet (Bing + Wikipedia) for anything current or factual: scores and results, prices, people, events, opening hours. One search is usually enough.", listOf(Triple("query", "string", "search words")), listOf("query")))
+    .put(fn("get_weather", "Current weather and the next days' forecast for a city (default Pune).", listOf(Triple("place", "string", "city or place")), emptyList()))
+    .put(fn("get_news", "Today's real news headlines from Google News India, optionally on a topic.", listOf(Triple("topic", "string", "topic, or empty for top stories"), Triple("hindi", "boolean", "Hindi headlines")), emptyList()))
+    .put(fn("search_past_chats", "Search the user's earlier conversations with you (e.g. 'what did I ask yesterday?').", listOf(Triple("query", "string", "keywords")), listOf("query")))
+    .put(fn("generate_image", "Create a picture from a description (drawings, photos, logos, wallpapers). Use a detailed English prompt: subject, style, colours, lighting. The picture is shown in the chat and saved to the gallery.",
+      listOf(Triple("prompt", "string", "detailed English description"), Triple("shape", "string", "square (default), portrait (phone wallpaper) or landscape")), listOf("prompt")))
     .put(fn("battery", "Phone battery level and charging state.", emptyList()))
     .put(fn("remember", "Save a fact about the user for later conversations.", listOf(Triple("fact", "string", "the fact")), listOf("fact")))
     .put(fn("forget", "Forget saved facts containing some text.", listOf(Triple("text", "string", "text to match")), listOf("text")))
@@ -80,6 +99,10 @@ object PhoneTools {
     "send_sms" -> "Texting ${args.optString("who")}…"
     "send_whatsapp" -> "Opening WhatsApp…"
     "web_search" -> "Searching the web…"
+    "get_weather" -> "Checking the weather…"
+    "get_news" -> "Getting today's headlines…"
+    "search_past_chats" -> "Searching past chats…"
+    "generate_image" -> "Painting your picture…"
     "gmail_search", "gmail_read" -> "Checking your Gmail…"
     "gmail_send" -> "Sending email…"
     "calendar_events", "calendar_add" -> "Checking your calendar…"
@@ -116,7 +139,11 @@ object PhoneTools {
       val url = a.optString("url").let { if (it.startsWith("http")) it else "https://$it" }
       start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)), "Opened $url.")
     }
-    "web_search" -> Gemini.access(ctx)?.let { Gemini.webSearch(it, a.optString("query")) } ?: "No Gemini key."
+    "web_search" -> LiveTools.search(a.optString("query"))
+    "get_weather" -> LiveTools.weather(a.optString("place"))
+    "get_news" -> LiveTools.news(a.optString("topic"), a.optBoolean("hindi"))
+    "search_past_chats" -> ChatLog.search(ctx, a.optString("query"))
+    "generate_image" -> Images.generate(ctx, a.optString("prompt"), a.optString("shape", "square"))
     "battery" -> battery(ctx)
     "remember" -> {
       Memory.add(ctx, a.optString("fact"))
@@ -288,7 +315,7 @@ object PhoneTools {
   private fun googleToken(ctx: Context): String {
     val email = WakeSettings.googleEmail(ctx) ?: throw IllegalStateException("Sign in with Google in Nova first.")
     return try {
-      GoogleAuthUtil.getToken(ctx, Account(email, "com.google"), "oauth2:$GOOGLE_SCOPES")
+      GoogleAuthUtil.getToken(ctx, Account(email, "com.google"), "oauth2:${scopes(ctx)}")
     } catch (e: UserRecoverableAuthException) {
       throw IllegalStateException("Open Nova and allow Gmail and Calendar access first.")
     }

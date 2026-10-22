@@ -1,4 +1,5 @@
 // Nova on the phone: chat + voice, answers from Gemini, actions on the phone. No PC needed.
+import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,6 +10,7 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   PermissionsAndroid,
   Platform,
@@ -24,20 +26,28 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import NovaPhone, { type NovaEvent } from '../modules/nova-phone';
+import { deleteFirebaseAccount, firebaseLogout, friendlyError } from './firebaseAuth';
 import { googleSignInStandalone, googleSignOutStandalone } from './googleSignIn';
+import { DELETE_ACCOUNT_URL, PRIVACY_URL, isPlayBuild, reportUrl } from './support';
 import { askAlwaysOnPermissions, smsAndCalls } from './phoneLink';
 import type { Prefs } from './prefs';
 import { FadeIn, GlassCard, Orb, PressScale, ThinkingDots, TypingText, useTheme, type ThemeChoice } from './ui';
 import type { Profile } from './Welcome';
 
-type Msg = { id: string; who: 'user' | 'nova' | 'system'; text: string; image?: string };
+type FileInfo = { uri: string; name: string; mime: string; size: number };
+type Msg = { id: string; who: 'user' | 'nova' | 'system'; text: string; image?: string; files?: string[] };
+
+const fileIcon = (name: string) => /\.(png|jpe?g|webp|gif|heic)$/i.test(name) ? '🖼️' : /\.pdf$/i.test(name) ? '📕'
+  : /\.(docx?|odt|txt|md|rtf)$/i.test(name) ? '📝' : /\.(xlsx?|csv|ods)$/i.test(name) ? '📊'
+  : /\.(pptx?|odp)$/i.test(name) ? '📽️' : /\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i.test(name) ? '🎵'
+  : /\.(mp4|mov|mkv|webm|3gp|avi)$/i.test(name) ? '🎬' : '📄';
 
 const CHAT_FILE = 'nova-chat.json';
 const DEVANAGARI = /[ऀ-ॿ]/;
 const QUICK = [
   { icon: '⏰', text: 'Set an alarm for 6 am' },
   { icon: '🌦️', text: "What's the weather today?" },
-  { icon: '📧', text: 'Any important emails?' },
+  isPlayBuild ? { icon: '📰', text: "Today's top news" } : { icon: '📧', text: 'Any important emails?' },
   { icon: '📅', text: "What's on my calendar today?" },
   { icon: '🔦', text: 'Turn on the flashlight' },
   { icon: '🎵', text: 'Play some Arijit Singh songs' },
@@ -59,7 +69,7 @@ function saveChat(msgs: Msg[]) {
   try {
     const f = new File(Paths.document, CHAT_FILE);
     if (!f.exists) f.create();
-    f.write(JSON.stringify(msgs.slice(-100).map((m) => ({ ...m, image: undefined }))));
+    f.write(JSON.stringify(msgs.slice(-100).map((m) => ({ ...m, image: m.who === 'nova' ? m.image : undefined }))));
   } catch {
     // chat history is a convenience
   }
@@ -81,6 +91,7 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
   const [settings, setSettings] = useState(false);
   const [level, setLevel] = useState(0);
   const [typingId, setTypingId] = useState<string | null>(null);  // newest Nova reply types itself out
+  const [pending, setPending] = useState<FileInfo[]>([]);  // files attached to the next message
   const list = useRef<FlatList<Msg>>(null);
   const name = 'email' in profile ? profile.name.split(' ')[0] : '';
 
@@ -147,6 +158,9 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
         case 'level':
           setLevel(Number(e.text) || 0);
           break;
+        case 'image':  // a picture Nova made (saved in the gallery)
+          add({ who: 'nova', text: 'Saved to your gallery › Pictures › Nova', image: e.text });
+          break;
         case 'idle':
           setPhase('idle');
           setStatus('');
@@ -180,9 +194,38 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
 
   const send = (text?: string) => {
     const t = (text ?? input).trim();
-    if (!t || phase === 'thinking') return;
+    if ((!t && !pending.length) || phase === 'thinking') return;
     setInput('');
-    ask(t);
+    if (pending.length) {
+      const files = pending;
+      setPending([]);
+      askFiles(t, files);
+    } else ask(t);
+  };
+
+  const askFiles = async (text: string, files: FileInfo[]) => {
+    if (!NovaPhone) return;
+    add({ who: 'user', text, files: files.map((f) => f.name) });
+    setPhase('thinking');
+    setStatus(`Reading ${files.length} file${files.length > 1 ? 's' : ''}…`);
+    try {
+      const reply = await NovaPhone.askFiles(text, JSON.stringify(files));
+      add({ who: 'nova', text: reply });
+      if (prefs.speak) Speech.speak(reply, { language: DEVANAGARI.test(reply) ? 'hi-IN' : 'en-IN' });
+    } catch (e) {
+      add({ who: 'system', text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setPhase('idle');
+      setStatus('');
+    }
+  };
+
+  const attach = async () => {
+    const res = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple: true, copyToCacheDirectory: true });
+    if (res.canceled) return;
+    setPending((prev) => [...prev, ...res.assets.map((a) => ({
+      uri: a.uri, name: a.name, mime: a.mimeType ?? 'application/octet-stream', size: a.size ?? -1,
+    }))]);
   };
 
   const mic = () => {
@@ -272,21 +315,43 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
             <FadeIn style={{ alignSelf: 'flex-end', maxWidth: '85%' }}>
               {item.image ? <Image source={{ uri: item.image }} style={styles.photo} /> : null}
               <View style={[styles.bubble, { backgroundColor: p.bubbleUser, borderBottomRightRadius: 6 }]}>
-                <Text style={styles.userText}>{item.text}</Text>
+                {item.files?.map((f) => <Text key={f} style={styles.fileLine} numberOfLines={1}>{fileIcon(f)} {f}</Text>)}
+                {item.text ? <Text style={styles.userText}>{item.text}</Text> : null}
               </View>
             </FadeIn>
           ) : (
             <FadeIn style={{ alignSelf: 'flex-start', maxWidth: '85%' }}>
               <View style={[styles.bubble, styles.novaBubble, { backgroundColor: p.bubbleNova, shadowColor: p.shadow }]}>
+                {item.image ? <Image source={{ uri: item.image }} style={styles.picture} resizeMode="cover" /> : null}
                 <TypingText text={item.text} animate={item.id === typingId}
                   style={{ color: p.text, fontSize: 15.5, lineHeight: 22 }} />
               </View>
+              {item.text ? (
+                <Pressable hitSlop={8} onPress={() => Linking.openURL(reportUrl(item.text))}
+                  accessibilityLabel="Report this answer" style={styles.report}>
+                  <Text style={{ color: p.muted, fontSize: 11.5 }}>⚑ Report</Text>
+                </Pressable>
+              ) : null}
             </FadeIn>
           )
         }
       />
 
+      {pending.length ? (
+        <ScrollView horizontal style={styles.chips} contentContainerStyle={{ gap: 6, paddingHorizontal: 14 }}
+          showsHorizontalScrollIndicator={false}>
+          {pending.map((f, i) => (
+            <Pressable key={f.uri} onPress={() => setPending((prev) => prev.filter((_, j) => j !== i))}
+              style={[styles.chip, { backgroundColor: p.input, borderColor: p.border }]}>
+              <Text style={{ color: p.text, fontSize: 13 }} numberOfLines={1}>{fileIcon(f.name)} {f.name}  ✕</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
       <GlassCard style={[styles.inputBar, { marginBottom: insets.bottom + 10 }]} radius={28} strong>
+        <PressScale onPress={attach} hitSlop={6} style={[styles.round, { backgroundColor: p.input }]}>
+          <Text style={{ fontSize: 18 }}>📎</Text>
+        </PressScale>
         <PressScale onPress={() => camera(false)} onLongPress={() => camera(true)} hitSlop={6}
           style={[styles.round, { backgroundColor: p.input }]}>
           <Text style={{ fontSize: 18 }}>📷</Text>
@@ -295,12 +360,12 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
           style={[styles.input, { color: p.text }]}
           value={input}
           onChangeText={setInput}
-          placeholder="Ask Nova…"
+          placeholder={pending.length ? 'Ask about the files…' : 'Ask Nova, or “draw a…”'}
           placeholderTextColor={p.muted}
           onSubmitEditing={() => send()}
           returnKeyType="send"
         />
-        {input.trim() ? (
+        {input.trim() || pending.length ? (
           <PressScale onPress={() => send()} style={[styles.round, { backgroundColor: p.accent }]}>
             <Text style={{ color: '#fff', fontSize: 18 }}>↑</Text>
           </PressScale>
@@ -346,6 +411,7 @@ function SettingsSheet({ visible, onClose, profile, prefs, onPrefs, onProfile, o
   const { p } = useTheme();
   const [key, setKey] = useState('');
   const [name, setName] = useState(prefs.assistantName);
+  const [usePc, setUsePc] = useState(() => NovaPhone?.pcBrainEnabled() ?? true);
 
   const setPersonality = (assistantName: string, persona: Prefs['persona']) => {
     onPrefs({ ...prefs, assistantName, persona });
@@ -372,9 +438,37 @@ function SettingsSheet({ visible, onClose, profile, prefs, onPrefs, onProfile, o
 
   const signOut = async () => {
     await googleSignOutStandalone();
+    await firebaseLogout();
     NovaPhone?.setGoogleAccount('', '');
     onClose();
     onProfile(null);
+  };
+
+  // Google Play: users must be able to delete their account and data from inside the app
+  const deleteAccount = () => {
+    Alert.alert('Delete account and data?',
+      'This deletes your Nova account, your saved memories and chat history on this phone, and signs you out. It cannot be undone.',
+      [{ text: 'Cancel', style: 'cancel' }, {
+        text: 'Delete', style: 'destructive', onPress: async () => {
+          try {
+            await deleteFirebaseAccount();
+          } catch (e) {
+            if ((e as { code?: string })?.code === 'auth/requires-recent-login') {
+              Alert.alert('Please sign in again', 'For your safety, sign out, sign in again and then delete the account.');
+              return;
+            }
+            Alert.alert('Delete account', friendlyError(e));
+            return;
+          }
+          NovaPhone?.wipeData();
+          onClearChat();
+          await googleSignOutStandalone();
+          await firebaseLogout();
+          onClose();
+          onProfile(null);
+          Alert.alert('Deleted', 'Your account and data are gone.');
+        },
+      }]);
   };
 
   return (
@@ -437,12 +531,27 @@ function SettingsSheet({ visible, onClose, profile, prefs, onPrefs, onProfile, o
               </Pressable>
             </View>
 
+            <Text style={[styles.section, { color: p.muted }]}>ONE BRAIN</Text>
+            <Row p={p} label="Use Nova on my PC when it's on (same memory, skills and PC control; sign in with the same account on the PC)"
+              value={usePc} onChange={(v) => { setUsePc(v); NovaPhone?.setUsePc(v); }} />
+
             <Text style={[styles.section, { color: p.muted }]}>OPTIONAL</Text>
             <Pressable onPress={() => { onClose(); onOpenPc(); }} style={[styles.rowButton, { borderColor: p.border }]}>
               <Text style={{ color: p.text }}>🖥️  Control my PC (needs Nova running on the PC)</Text>
             </Pressable>
             <Pressable onPress={() => { onClearChat(); onClose(); }} style={[styles.rowButton, { borderColor: p.border }]}>
               <Text style={{ color: p.text }}>🧹  Clear chat</Text>
+            </Pressable>
+
+            <Text style={[styles.section, { color: p.muted }]}>PRIVACY</Text>
+            <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} style={[styles.rowButton, { borderColor: p.border }]}>
+              <Text style={{ color: p.text }}>🔒  Privacy policy</Text>
+            </Pressable>
+            <Pressable onPress={deleteAccount} style={[styles.rowButton, { borderColor: p.border }]}>
+              <Text style={{ color: p.danger, fontWeight: '600' }}>🗑️  Delete my account and data</Text>
+            </Pressable>
+            <Pressable onPress={() => Linking.openURL(DELETE_ACCOUNT_URL)} hitSlop={6}>
+              <Text style={{ color: p.muted, fontSize: 12, marginTop: 4 }}>How account deletion works</Text>
             </Pressable>
 
             <View style={styles.footer}>
@@ -484,9 +593,14 @@ const styles = StyleSheet.create({
   quickWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
   quick: { width: 108, minHeight: 92, paddingVertical: 14, paddingHorizontal: 12 },
   bubble: { borderRadius: 20, paddingHorizontal: 15, paddingVertical: 10 },
+  report: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingTop: 3 },
   novaBubble: { borderBottomLeftRadius: 6, shadowOpacity: 0.07, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
   userText: { color: '#fff', fontSize: 15, lineHeight: 21 },
   photo: { width: 200, height: 200, borderRadius: 14, marginBottom: 6, alignSelf: 'flex-end' },
+  picture: { width: 260, height: 260, borderRadius: 14, marginBottom: 8 },
+  fileLine: { color: '#fff', fontSize: 13.5, opacity: 0.95, marginBottom: 3 },
+  chips: { flexGrow: 0, marginBottom: -4 },
+  chip: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 6, maxWidth: 220 },
   systemText: { fontSize: 12, textAlign: 'center', marginVertical: 4 },
   inputBar: { flexDirection: 'row', alignItems: 'center', margin: 12, padding: 6, gap: 6 },
   input: { flex: 1, paddingHorizontal: 10, fontSize: 15, minHeight: 44 },
