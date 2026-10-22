@@ -14,8 +14,9 @@ from nova.core.tools import ToolResult, tool
 
 AGENT = "automations"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+DELIVER = ["pc", "telegram", "whatsapp"]
 TRIGGER_TYPES = [
-    "schedule", "interval", "app_opened", "app_closed", "audio_device", "usb_drive",
+    "once", "schedule", "interval", "app_opened", "app_closed", "audio_device", "usb_drive",
     "wifi_connected", "wifi_disconnected", "battery_below", "charger_connected",
     "charger_disconnected", "email_from", "phone_notification", "nova_started",
 ]
@@ -23,7 +24,7 @@ TRIGGER_TYPES = [
 TRIGGER_SCHEMA = {
     "type": "object",
     "description": (
-        "When to run. Fields by type: schedule -> time 'HH:MM' + optional days; interval -> minutes; "
+        "When to run. Fields by type: once -> date 'YYYY-MM-DD' + time (runs one time, then switches off); schedule -> time 'HH:MM' + optional days; interval -> minutes; "
         "app_opened/app_closed -> app (e.g. 'chrome'); audio_device -> device (part of the speaker/headphones "
         "name, e.g. 'headphones', 'boAt'); usb_drive -> nothing; wifi_connected/wifi_disconnected -> optional "
         "ssid; battery_below -> percent; charger_connected/charger_disconnected -> nothing; email_from -> "
@@ -32,6 +33,7 @@ TRIGGER_SCHEMA = {
     "properties": {
         "type": {"type": "string", "enum": TRIGGER_TYPES},
         "time": {"type": "string", "description": "HH:MM, 24-hour local time"},
+        "date": {"type": "string", "description": "YYYY-MM-DD, for a once trigger"},
         "days": {"type": "array", "items": {"type": "string", "enum": DAYS},
                  "description": "Days for a schedule; omit for every day"},
         "minutes": {"type": "integer"},
@@ -50,6 +52,8 @@ TRIGGER_SCHEMA = {
 
 def describe(trigger: dict) -> str:
     t = trigger.get("type", "?")
+    if t == "once":
+        return f"once on {trigger.get('date', '?')} at {trigger.get('time', '?')}"
     if t == "schedule":
         days = trigger.get("days") or []
         when = "every day" if not days or len(days) == 7 else ", ".join(d.title() for d in days)
@@ -78,16 +82,23 @@ def validate(trigger: dict) -> str | None:
     t = trigger.get("type")
     if t not in TRIGGER_TYPES:
         return f"Unknown trigger type {t!r}."
-    needs = {"schedule": "time", "interval": "minutes", "app_opened": "app", "app_closed": "app",
+    needs = {"once": "date", "schedule": "time", "interval": "minutes", "app_opened": "app", "app_closed": "app",
              "audio_device": "device", "battery_below": "percent", "email_from": "sender"}
     if t in needs and not trigger.get(needs[t]):
         return f"A {t} trigger needs '{needs[t]}'."
-    if t == "schedule":
+    if t in ("schedule", "once"):
         try:
-            h, m = map(int, trigger["time"].split(":"))
+            h, m = map(int, str(trigger.get("time", "")).split(":"))
             assert 0 <= h < 24 and 0 <= m < 60
         except (ValueError, AssertionError):
             return "Schedule time must be HH:MM."
+    if t == "once":
+        import datetime as dt
+
+        try:
+            dt.date.fromisoformat(trigger["date"])
+        except ValueError:
+            return "A once trigger needs date YYYY-MM-DD."
     if t == "interval" and int(trigger["minutes"]) < 5:
         return "Intervals must be at least 5 minutes."
     if t == "phone_notification" and not (trigger.get("app_name") or trigger.get("contains")):
@@ -122,21 +133,28 @@ def mark_run(automation_id: int, result: str) -> None:
         "trigger": TRIGGER_SCHEMA,
         "instruction": {"type": "string", "description": "What to do when it fires, as a full request"},
         "speak_result": {"type": "boolean", "description": "Say the result out loud when it runs"},
+        "deliver": {"type": "string", "enum": DELIVER,
+                    "description": "Where the result goes: pc (show on the PC, default), telegram or whatsapp (send it "
+                                   "to the owner's Telegram / WhatsApp - use when they say 'send me', 'on my "
+                                   "phone', 'on Telegram' or 'on WhatsApp')"},
     },
     ["name", "trigger", "instruction"],
 )
-def create_automation(name: str, trigger: dict, instruction: str, speak_result: bool = False) -> ToolResult:
+def create_automation(name: str, trigger: dict, instruction: str, speak_result: bool = False,
+                      deliver: str = "pc") -> ToolResult:
     trigger = {k: v for k, v in trigger.items() if v not in (None, "", [])}
     if trigger.get("app"):
         trigger["app"] = trigger["app"].lower()
     error = validate(trigger)
     if error:
         return ToolResult(error, ok=False)
+    deliver = deliver if deliver in DELIVER else "pc"
     cur = storage.execute(
-        "INSERT INTO automations (name, trigger, instruction, speak, created_at) VALUES (?,?,?,?,?)",
-        (name, json.dumps(trigger), instruction, int(speak_result), time.time()),
+        "INSERT INTO automations (name, trigger, instruction, speak, deliver, created_at) VALUES (?,?,?,?,?,?)",
+        (name, json.dumps(trigger), instruction, int(speak_result), deliver, time.time()),
     )
-    return ToolResult(f"Automation #{cur.lastrowid} '{name}' created: {describe(trigger)} → {instruction}",
+    note = f" (result sent to {deliver.title().replace('app', 'App')})" if deliver != "pc" else ""
+    return ToolResult(f"Automation #{cur.lastrowid} '{name}' created: {describe(trigger)} → {instruction}{note}",
                       undo={"kind": "automation", "id": cur.lastrowid})
 
 
@@ -152,6 +170,7 @@ def list_automations() -> ToolResult:
         return ToolResult("No automations yet.")
     return ToolResult("\n".join(
         f"#{a['id']} {'' if a['enabled'] else '(paused) '}{a['name']}: {describe(a['trigger'])} → {a['instruction']}"
+        + (f" [sent to {a['deliver']}]" if a.get("deliver", "pc") != "pc" else "")
         for a in autos
     ))
 
@@ -199,9 +218,9 @@ def _undo_create(data) -> str:
 def _undo_delete(data) -> str:
     r = data["row"]
     storage.execute(
-        "INSERT INTO automations (id, name, trigger, instruction, speak, enabled, last_run, last_result, created_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO automations (id, name, trigger, instruction, speak, enabled, last_run, last_result, created_at, "
+        "deliver) VALUES (?,?,?,?,?,?,?,?,?,?)",
         (r["id"], r["name"], r["trigger"], r["instruction"], r["speak"], r["enabled"], r["last_run"],
-         r["last_result"], r["created_at"]),
+         r["last_result"], r["created_at"], r.get("deliver", "pc")),
     )
     return f"Restored automation '{r['name']}'."

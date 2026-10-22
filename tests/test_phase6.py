@@ -272,7 +272,8 @@ def test_login_page_config_and_desktop_flow():
     assert login_page.desktop_result(nonce) is None
     assert c.post("/api/login/desktop", json={"nonce": "nope", "token": "t"}).status_code == 404
     assert c.post("/api/login/desktop", json={"nonce": nonce, "token": "tok", "name": "V", "email": "v@x.com"}).status_code == 200
-    assert login_page.desktop_result(nonce) == {"token": "tok", "name": "V", "email": "v@x.com"}
+    assert login_page.desktop_result(nonce) == {"token": "tok", "name": "V", "email": "v@x.com", "uid": "",
+                                                "refresh_token": ""}
     assert login_page.desktop_result(nonce) is None  # used once
     login_page.configure({})
 
@@ -345,5 +346,6 @@ def test_settings_migration_drops_retired_models(tmp_path, monkeypatch):
                              "gemini_model": "gemini-2.5-flash-lite"}))
     monkeypatch.setattr(config, "SETTINGS_FILE", f)
     s = config.Settings.load()
-    assert s.gemini_strong_model == "gemini-flash-latest" and s.gemini_model == "gemini-flash-lite-latest"
-    assert s.settings_version == 4
+    # v4 maps the retired 2.5 models, v5 then moves the strong model off the overloaded flash-latest
+    assert s.gemini_strong_model == "gemini-3.5-flash" and s.gemini_model == "gemini-flash-lite-latest"
+    assert s.settings_version == 5

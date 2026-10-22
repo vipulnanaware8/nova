@@ -61,7 +61,7 @@ CATALOG: list[dict] = [
 def export_skill(path: str | Path, name: str, description: str = "", automation_ids: list[int] | None = None,
                  demo_names: list[str] | None = None) -> dict:
     """Write automations and taught tasks into a .nova file. None = all of them."""
-    autos = storage.query("SELECT id, name, trigger, instruction, speak FROM automations ORDER BY id")
+    autos = storage.query("SELECT id, name, trigger, instruction, speak, deliver FROM automations ORDER BY id")
     if automation_ids is not None:
         autos = [a for a in autos if a["id"] in set(automation_ids)]
     demos = storage.query("SELECT name, events, duration FROM demos ORDER BY name")
@@ -70,7 +70,7 @@ def export_skill(path: str | Path, name: str, description: str = "", automation_
     bundle = {
         "format": FORMAT, "version": 1, "name": name, "description": description, "created": time.time(),
         "automations": [{"name": a["name"], "trigger": json.loads(a["trigger"]), "instruction": a["instruction"],
-                         "speak": bool(a["speak"])} for a in autos],
+                         "speak": bool(a["speak"]), "deliver": a["deliver"]} for a in autos],
         "demos": [{"name": d["name"], "events": json.loads(d["events"]), "duration": d["duration"]} for d in demos],
     }
     Path(path).write_text(json.dumps(bundle, indent=1), encoding="utf-8")
@@ -95,8 +95,10 @@ def install(bundle: dict, enabled: bool = False) -> str:
             skipped.append(a.get("name") or "?")
             continue
         storage.execute(
-            "INSERT INTO automations (name, trigger, instruction, speak, enabled, created_at) VALUES (?,?,?,?,?,?)",
-            (a["name"][:80], json.dumps(trigger), a["instruction"][:2000], int(bool(a.get("speak"))), int(enabled), time.time()),
+            "INSERT INTO automations (name, trigger, instruction, speak, deliver, enabled, created_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (a["name"][:80], json.dumps(trigger), a["instruction"][:2000], int(bool(a.get("speak"))),
+             a.get("deliver") if a.get("deliver") in ("pc", "telegram", "whatsapp") else "pc", int(enabled), time.time()),
         )
         added.append(a["name"])
     for d in bundle.get("demos", []):

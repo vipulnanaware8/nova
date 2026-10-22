@@ -151,6 +151,13 @@ class AutomationEngine:
         kind = t["type"]
         cur = self._state
 
+        if kind == "once":
+            h, m = map(int, t["time"].split(":"))
+            due = dt.datetime.combine(dt.date.fromisoformat(t["date"]), dt.time(h, m))
+            # fires once when due (also when Nova was off at that minute, up to a day late); then it switches off
+            if a["last_run"] or not (due <= now < due + dt.timedelta(days=1)):
+                return None
+            return f"scheduled {t['date']} {t['time']}"
         if kind == "schedule":
             h, m = map(int, t["time"].split(":"))
             days = t.get("days") or autos.DAYS
@@ -225,9 +232,11 @@ class AutomationEngine:
             self._fire(a, f"new email from {sender}")
 
     def _fire(self, a: dict, reason: str) -> None:
-        if a["trigger"]["type"] not in ("schedule", "interval") and time.time() - a["last_run"] < COOLDOWN_S:
+        if a["trigger"]["type"] not in ("once", "schedule", "interval") and time.time() - a["last_run"] < COOLDOWN_S:
             return
         autos.mark_run(a["id"], f"started ({reason})")
+        if a["trigger"]["type"] == "once":
+            autos.storage.execute("UPDATE automations SET enabled = 0 WHERE id = ?", (a["id"],))
         a["last_run"] = time.time()
         log.info("automation %s fired: %s", a["name"], reason)
         self.run(a, reason)

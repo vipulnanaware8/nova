@@ -93,11 +93,33 @@ CREATE TABLE IF NOT EXISTS kg_facts (
     detail TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at REAL NOT NULL,
+    profile TEXT NOT NULL DEFAULT 'owner',
+    source TEXT NOT NULL DEFAULT '',
+    who TEXT NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_log_at ON chat_log (at);
+CREATE TABLE IF NOT EXISTS learned_skills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    request TEXT NOT NULL,
+    words TEXT NOT NULL,
+    steps TEXT NOT NULL,
+    uses INTEGER NOT NULL DEFAULT 1,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
 """
 
 # Columns added after the first release (ALTER TABLE fails harmlessly when they already exist)
 MIGRATIONS = [
     "ALTER TABLE memories ADD COLUMN profile TEXT NOT NULL DEFAULT 'owner'",  # family profiles
+    "ALTER TABLE automations ADD COLUMN deliver TEXT NOT NULL DEFAULT 'pc'",  # pc | telegram
+    # full-text index over chat_log (past-chat search); without FTS5 history.search falls back to LIKE
+    "CREATE VIRTUAL TABLE IF NOT EXISTS chat_fts USING fts5(text, content='chat_log', content_rowid='id')",
 ]
 
 
