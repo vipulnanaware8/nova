@@ -85,6 +85,8 @@ class DesktopDone(BaseModel):
     token: str
     name: str = ""
     email: str = ""
+    uid: str = ""  # Firebase user + refresh token: lets the PC answer the owner's website/phone (relay.py)
+    refresh_token: str = ""
 
 
 @router.post("/api/login/desktop", include_in_schema=False)
@@ -96,5 +98,6 @@ def desktop_done(body: DesktopDone, request: Request):
         entry = _pending.get(body.nonce)
         if entry is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "This login link has expired. Start again in Nova.")
-        entry["result"] = {"token": body.token, "name": body.name, "email": body.email}
+        entry["result"] = {"token": body.token, "name": body.name, "email": body.email, "uid": body.uid,
+                           "refresh_token": body.refresh_token}
     return {"ok": True}

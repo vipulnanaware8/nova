@@ -151,7 +151,8 @@ if (!cfg || !cfg.apiKey) {
     if (desktopNonce) {
       await fetch("/api/login/desktop", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ nonce: desktopNonce, token: data.token, name: data.name,
-                               email: cred.user.email || cred.user.phoneNumber || "" }) });
+                               email: cred.user.email || cred.user.phoneNumber || "",
+                               uid: cred.user.uid, refresh_token: cred.user.refreshToken || "" }) });
       $("doneText").textContent = "Go back to the Nova app — it's opening now.";
       show("doneStep");
       return;
