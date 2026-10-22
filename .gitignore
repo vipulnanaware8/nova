@@ -41,3 +41,7 @@ firebase-debug.log
 Thumbs.db
 .vscode/
 .idea/
+
+# Android build output of the local Expo module
+mobile/modules/nova-phone/android/.gradle/
+mobile/modules/nova-phone/android/build/
