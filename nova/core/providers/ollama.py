@@ -44,7 +44,12 @@ class OllamaProvider(Provider):
     def is_empty(self) -> bool:
         return not self.messages
 
-    def add_user(self, text: str) -> None:
+    def add_user(self, text: str, attachments: list | None = None) -> None:
+        if attachments:
+            from nova.core import attachments as att_mod
+
+            _, note = att_mod.prepare(set(), attachments)
+            text = f"{text}\n\n{note}".strip()
         self.messages.append({"role": "user", "content": text})
 
     def step(self, system: str, tools: list[Tool], computer: bool = False) -> Step:

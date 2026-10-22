@@ -33,11 +33,16 @@ DEFAULT_PRICE = (1.0, 5.0)
 # Words that usually mean a request needs real thinking
 HARD_HINTS = ("analy", "explain", "in detail", "detailed", "compare", "write", "draft", "essay", "email to",
               "code", "program", "script", "debug", "plan", "research", "summar", "step by step", "think",
-              "why ", "calculate", "translate", "strategy", "review", "pros and cons", "difference between")
+              "why ", "calculate", "translate", "strategy", "review", "pros and cons", "difference between",
+              # agent jobs (terminal, scripts, batch work) need the stronger model to plan and fix errors
+              "organi", "install", "terminal", "command", "powershell", "python", "automat", "batch",
+              "rename all", "every file", "all files", "all my", "step by step", "research")
 
 
 def cost_inr(model: str, input_tokens: int, output_tokens: int, settings) -> float:
     if model.startswith("gemini") and settings.gemini_free_tier:
+        return 0.0
+    if "/" in model and settings.nvidia_free_tier:  # NVIDIA models are "vendor/name"
         return 0.0
     if model.startswith(("qwen", "phi", "llama", "offline")):
         return 0.0
@@ -94,9 +99,11 @@ def is_hard(text: str) -> bool:
 
 def pick_model(settings, provider: str, text: str) -> str | None:
     """Model for a new conversation, or None for the provider's normal model."""
-    if not settings.smart_routing or provider not in ("gemini", "claude"):
+    if not settings.smart_routing or provider not in ("gemini", "claude", "nvidia"):
         return None
     hard = is_hard(text) and not over_budget(settings)
+    if provider == "nvidia":
+        return settings.nvidia_strong_model if hard else None  # None = the key's fast default model
     if provider == "gemini":
         return settings.gemini_strong_model if hard else settings.gemini_model
     return settings.model if hard else settings.claude_fast_model

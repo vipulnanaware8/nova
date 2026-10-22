@@ -31,6 +31,8 @@ def translate(text: str, src: str, tgt: str, settings) -> str:
             return _claude(text, src, tgt, settings)
         if settings.provider == "gemini":
             return _gemini(text, src, tgt, settings)
+        if settings.provider != "offline":
+            return _openai_compat(text, src, tgt, settings)
     except Exception as e:  # network down, quota, etc.
         log.warning("cloud translation failed (%s); trying the local model", e)
         if not settings.offline_enabled:
@@ -58,12 +60,28 @@ def _gemini(text: str, src: str, tgt: str, settings) -> str:
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=secrets.get_gemini_key())
+    client = genai.Client(api_key=secrets.get_gemini_key(), http_options=types.HttpOptions(timeout=20_000))
     r = client.models.generate_content(
         model=settings.gemini_model, contents=text,
         config=types.GenerateContentConfig(system_instruction=_prompt(src, tgt)),
     )
     return (r.text or "").strip()
+
+
+def _openai_compat(text: str, src: str, tgt: str, settings) -> str:
+    from nova.core import aikeys
+
+    entry = next((e for e in aikeys.entries(settings) if e["provider"] == settings.provider), None)
+    spec = aikeys.SPECS.get(settings.provider)
+    if entry is None or spec is None or spec.kind != "openai":
+        raise RuntimeError(f"no key for {settings.provider}")
+    r = requests.post(spec.base_url + "/chat/completions", timeout=20,
+                      headers={"Authorization": f"Bearer {entry['key']}"}, json={
+        "model": entry["model"], "temperature": 0.2, "max_tokens": 1024,
+        "messages": [{"role": "system", "content": _prompt(src, tgt)}, {"role": "user", "content": text}],
+    })
+    r.raise_for_status()
+    return (r.json()["choices"][0]["message"].get("content") or "").strip()
 
 
 def _ollama(text: str, src: str, tgt: str, settings) -> str:

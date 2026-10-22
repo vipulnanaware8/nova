@@ -9,6 +9,7 @@ import keyring
 SERVICE = "Nova"
 ANTHROPIC = "anthropic_api_key"
 GEMINI = "gemini_api_key"
+NVIDIA = "nvidia_api_key"
 SYNC_TOKEN = "sync_token"
 DEV_API_KEY = "developer_api_key"
 
@@ -40,7 +41,13 @@ def get_gemini_key() -> str | None:
     return get(GEMINI) or os.environ.get("GEMINI_API_KEY")
 
 
+def get_nvidia_key() -> str | None:
+    return get(NVIDIA) or os.environ.get("NVIDIA_API_KEY")
+
+
 def provider_key(provider: str) -> str | None:
     if provider == "offline":
         return "local"  # Ollama needs no key
+    if provider == "nvidia":
+        return get_nvidia_key()
     return get_gemini_key() if provider == "gemini" else get_anthropic_key()

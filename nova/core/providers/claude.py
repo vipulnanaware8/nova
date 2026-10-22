@@ -24,6 +24,7 @@ class ClaudeProvider(Provider):
     name = "claude"
     supports_web_search = True
     supports_computer_use = True
+    attachment_caps = {"image", "pdf"}
 
     def __init__(self, settings, api_key: str, check_cancel):
         self.settings = settings
@@ -38,8 +39,27 @@ class ClaudeProvider(Provider):
     def is_empty(self) -> bool:
         return not self.messages
 
-    def add_user(self, text: str) -> None:
-        self.messages.append({"role": "user", "content": text})
+    def add_user(self, text: str, attachments: list | None = None) -> None:
+        if not attachments:
+            self.messages.append({"role": "user", "content": text})
+            return
+        from nova.core import attachments as att_mod
+
+        native, note = att_mod.prepare(self.attachment_caps, attachments)
+        blocks: list[dict[str, Any]] = []
+        for a in native:
+            try:
+                if a.kind == "pdf":
+                    blocks.append({"type": "document", "title": a.name, "source": {
+                        "type": "base64", "media_type": "application/pdf", "data": a.b64}})
+                else:
+                    data, mime = att_mod.image_for_upload(a)
+                    blocks.append({"type": "image", "source": {
+                        "type": "base64", "media_type": mime, "data": base64.standard_b64encode(data).decode()}})
+            except Exception as e:  # e.g. an image format PIL can't open
+                note += f"\n(Couldn't open {a.name}: {type(e).__name__})"
+        blocks.append({"type": "text", "text": f"{text}\n\n{note}".strip()})
+        self.messages.append({"role": "user", "content": blocks})
 
     def step(self, system: str, tools: list[Tool], computer: bool = False) -> Step:
         defs = [{"name": t.name, "description": t.description, "input_schema": t.schema()} for t in tools]

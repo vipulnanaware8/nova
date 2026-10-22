@@ -39,6 +39,8 @@ class Provider(ABC):
     name = "base"
     supports_web_search = False
     supports_computer_use = False
+    # File kinds the model takes directly (image, pdf, audio, video); others are sent as text
+    attachment_caps: set[str] = set()
     # Smart routing: model for the current conversation (None = the configured model)
     model_override: str | None = None
 
@@ -50,7 +52,8 @@ class Provider(ABC):
     def is_empty(self) -> bool: ...
 
     @abstractmethod
-    def add_user(self, text: str) -> None: ...
+    def add_user(self, text: str, attachments: list | None = None) -> None:
+        """attachments: nova.core.attachments.Attachment list."""
 
     @abstractmethod
     def step(self, system: str, tools: list[Tool], computer: bool = False) -> Step:

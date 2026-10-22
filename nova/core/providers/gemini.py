@@ -18,7 +18,10 @@ log = logging.getLogger("nova.gemini")
 
 # Tried in order when the main model is overloaded
 # (the 2.5 models were retired: 404 "no longer available"; -latest aliases follow Google's current models)
+REQUEST_TIMEOUT_MS = 60_000
 FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest"]
+# A request routed to a strong model first tries the other strong ones: the lite models get agent work wrong
+STRONG_MODELS = ["gemini-3.5-flash", "gemini-flash-latest"]
 
 
 class GeminiProvider(Provider):
@@ -26,10 +29,12 @@ class GeminiProvider(Provider):
     # Google Search grounding can't be combined with function calling on every plan/model,
     # so web search stays a Claude feature for now.
     supports_web_search = False
+    attachment_caps = {"image", "pdf", "audio", "video"}
 
     def __init__(self, settings, api_key: str, check_cancel):
         self.settings = settings
-        self.client = genai.Client(api_key=api_key)
+        # Without a timeout a stalled reply (seen on the hotspot) hangs Nova forever; ms, must stay >= 10 s
+        self.client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS))
         self.check_cancel = check_cancel
         self.contents: list[types.Content] = []
 
@@ -40,8 +45,19 @@ class GeminiProvider(Provider):
     def is_empty(self) -> bool:
         return not self.contents
 
-    def add_user(self, text: str) -> None:
-        self.contents.append(types.Content(role="user", parts=[types.Part.from_text(text=text)]))
+    def add_user(self, text: str, attachments: list | None = None) -> None:
+        parts = []
+        if attachments:
+            from nova.core import attachments as att_mod
+
+            native, note = att_mod.prepare(self.attachment_caps, attachments)
+            for a in native:
+                try:
+                    parts.append(att_mod.gemini_part(a, self.client))
+                except Exception as e:
+                    note += f"\n(Couldn't upload {a.name}: {type(e).__name__})"
+            text = f"{text}\n\n{note}".strip()
+        self.contents.append(types.Content(role="user", parts=parts + [types.Part.from_text(text=text)]))
 
     def step(self, system: str, tools: list[Tool], computer: bool = False) -> Step:
         # Gemini has no equivalent of Claude's computer toolset here; `computer` is ignored.
@@ -79,7 +95,10 @@ class GeminiProvider(Provider):
         backup models. Google's free tier returns 503 often at busy times."""
         main = self.model_override or self.settings.gemini_model
         # one quick retry, then the backup models (waiting longer on an overloaded model made replies take ~18 s)
-        attempts = [(main, 0), (main, 1)] + [(m, 0) for m in FALLBACK_MODELS if m != main]
+        attempts = [(main, 0), (main, 1)]
+        if main in STRONG_MODELS or main == self.settings.gemini_strong_model:
+            attempts = [(main, 0)] + [(m, 0) for m in STRONG_MODELS if m != main]
+        attempts += [(m, 0) for m in FALLBACK_MODELS if m != main and (m, 0) not in attempts]
         last: Exception | None = None
         dead: set[str] = set()  # models that answered 404 - don't wait and retry them
         for model, pause in attempts:
@@ -106,6 +125,9 @@ class GeminiProvider(Provider):
             except errors.ServerError as e:
                 last = e  # 500/503: Google is busy - retry
                 log.info("Gemini %s busy (%s); retrying", model, e.code)
+            except httpx.TimeoutException as e:
+                last = e  # Google stalled: treat like "busy" and try again / the next model
+                log.info("Gemini %s timed out; retrying", model)
             except (OSError, ConnectionError, httpx.TransportError) as e:
                 # httpx network errors (dropped Wi-Fi mid-reply) aren't OSError subclasses
                 raise ProviderError("connection", str(e)) from e
