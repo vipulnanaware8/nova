@@ -860,6 +860,27 @@ tools/make_icons.py  regenerates app icons + store graphics
 - Guardian proved itself in real use today: warned "Memory has been at 97% … chrome.exe (2.1 GB)" and reported
   the internet dropping and coming back.
 
+### 2026-10-23 — "want to launch it ASAP" (phone app)
+
+- Owner chose **both paths**: share the APK now, prepare Google Play in parallel.
+- Checked and confirmed the **14-day / 12-tester closed test still applies in 2026** to personal developer
+  accounts created after 13 Nov 2023 (organisation accounts with a D-U-N-S number are exempt). So Play
+  production is ~3 weeks away at best, and the $25 account + ID check is the critical path - owner only.
+- **Both builds made locally** (EAS free builds are used up): `Nova-phone-2026-10-23.apk` (full, 61.8 MB) and
+  `Nova-play-2026-10-23.aab` (play, 88.8 MB), both on the Desktop. Verified: signed with the registered upload
+  key (SHA-1 `9078d985…`, CN=Nova Assistant), and the Play bundle really does drop SEND_SMS / READ_SMS /
+  CALL_PHONE / battery-optimisation / full-screen-intent while keeping the microphone and overlay.
+- `tools/build_phone_local.py` now **re-applies everything `expo prebuild --clean` wipes** (release signing
+  config, hotspot Gradle timeouts) and honours `NOVA_FLAVOR` at prebuild time, so `--prebuild` + `bundleRelease`
+  produces a correct Play bundle. Before this the signing patch was manual and a prebuild silently left the
+  release build signed with the debug key.
+- **`store/listing.md` rewritten**: it still described a PC companion app that required Windows and promised
+  SMS, calls and Gmail - all absent from the Play build, which would fail review. Now describes the standalone
+  assistant (wake word, phone actions, live info, memory) with the PC as optional, real support/privacy/deletion
+  URLs, Hindi translation, and lengths checked against Play's limits. Regression tests in `tests/test_website.py`.
+- Still to do: phone screenshots (2-8, needs the phone connected), the $25 Play account, 12 testers, and the
+  microphone foreground-service demo video for review (script in `store/play-console.md`).
+
 ### 2026-10-23 — "by face I need to open Win"
 
 **Scope (owner, 2026-10-23): everything about faces and the camera is PC-only.** No face recognition, camera
