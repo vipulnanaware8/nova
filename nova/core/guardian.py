@@ -50,6 +50,9 @@ RUN_KEYS = [(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersi
             (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
             (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run")]
 SKIP_USB = re.compile(r"root hub|composite device|generic usb hub|usb hub", re.I)
+USB_ENUM = r"SYSTEM\CurrentControlSet\Enum\USB"
+VIDPID = re.compile(r"VID_[0-9A-F]{4}&PID_[0-9A-F]{4}", re.I)
+USB_KV = "guardian_usb2"  # v2: the list now comes from the registry, so the old snapshot is re-seeded
 
 
 def internet_up() -> bool:
@@ -162,21 +165,43 @@ def startup_entries() -> dict[str, str]:
 
 
 def usb_devices() -> dict[str, str]:
-    """Connected USB devices {"VID_xxxx&PID_yyyy": "friendly name"} (hubs left out)."""
-    import pythoncom
-    import win32com.client
+    """USB devices this PC knows {"VID_xxxx&PID_yyyy": "friendly name"} (hubs left out), from the registry.
 
-    pythoncom.CoInitialize()  # once per thread is enough; uninitialising early breaks COM object cleanup
-    wmi = win32com.client.GetObject("winmgmts:")
-    out = {}
-    for d in wmi.ExecQuery("SELECT DeviceID, Name FROM Win32_PnPEntity WHERE DeviceID LIKE 'USB%'"):
-        m = re.search(r"VID_[0-9A-F]{4}&PID_[0-9A-F]{4}", d.DeviceID or "", re.I)
-        name = d.Name or "USB device"
-        if m and not SKIP_USB.search(name):
-            vp = m.group(0).upper()
-            # a device shows up once per interface; keep the most descriptive name
-            if vp not in out or "MI_" not in (d.DeviceID or "").upper():
-                out[vp] = name
+    This used to ask WMI, which meant COM objects created on the guardian thread and released by Python's
+    garbage collector on whichever thread happened to run it - Windows logged "exception releasing IUnknown"
+    and the process heap was corrupted (two crashes, exit 0xC0000374/0xC0000409). The registry needs no COM.
+    Windows writes a key the first time a device is plugged in, so a device never seen before shows up here.
+    """
+    out: dict[str, str] = {}
+    try:
+        root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, USB_ENUM)
+    except OSError:
+        return out
+    with root:
+        for i in range(winreg.QueryInfoKey(root)[0]):
+            key = winreg.EnumKey(root, i)
+            m = VIDPID.match(key)
+            if not m:
+                continue
+            name = ""
+            try:
+                with winreg.OpenKey(root, key) as device:
+                    for j in range(winreg.QueryInfoKey(device)[0]):
+                        with winreg.OpenKey(device, winreg.EnumKey(device, j)) as instance:
+                            for value in ("FriendlyName", "DeviceDesc"):
+                                try:  # "@usbvideo.inf,%desc%;USB Video Device" -> "USB Video Device"
+                                    text = str(winreg.QueryValueEx(instance, value)[0]).split(";")[-1].strip()
+                                except OSError:
+                                    continue
+                                if text and not SKIP_USB.search(text):
+                                    name = text
+                                    break
+                        if name:
+                            break
+            except OSError:
+                continue
+            if name:
+                out[m.group(0).upper()] = name
     return out
 
 
@@ -314,16 +339,16 @@ class Guardian:
 
     def check_usb(self) -> None:
         devices = usb_devices()
-        known = set(json.loads(storage.get_kv("guardian_usb", "[]") or "[]"))
+        known = set(json.loads(storage.get_kv(USB_KV, "[]") or "[]"))
         if not known:  # first run: everything connected now is the owner's
-            storage.set_kv("guardian_usb", json.dumps(sorted(devices)))
+            storage.set_kv(USB_KV, json.dumps(sorted(devices)))
             return
         new = {k: v for k, v in devices.items() if k not in known}
         if new:
-            storage.set_kv("guardian_usb", json.dumps(sorted(known | set(new))))
+            storage.set_kv(USB_KV, json.dumps(sorted(known | set(new))))
             for vp, name in new.items():
                 away = pc_locked() or idle_seconds() > 300
-                self.warn("usb", f"A new USB device was connected: {name}."
+                self.warn("usb", f"A USB device I've never seen before was connected: {name}."
                                  + (" Nobody seems to be at the PC." if away else ""),
                           serious=away, key="usb:" + vp)
 

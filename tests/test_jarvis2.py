@@ -4,6 +4,8 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -253,3 +255,52 @@ def test_palm_pauses_then_resumes_music(monkeypatch):
     assert Controller._gesture_active(c)  # still watching although nothing plays now
     Controller._on_gesture(c, "wave")
     assert keys == ["pp", "pp"] and c.status[-1] == "▶ Playing" and c._gesture_paused_until == 0.0
+
+
+# ------------------------------------------------- crash fix: COM out of the hot paths
+
+
+def test_usb_devices_come_from_the_registry_not_wmi():
+    # Nova died twice with a corrupted heap (0xC0000374 / 0xC0000409 in ntdll) seconds after the guardian ran.
+    # WMI handed back COM objects that Python's GC could free on another thread; the registry needs no COM.
+    from nova.core import guardian
+
+    src = (Path(__file__).parents[1] / "nova" / "core" / "guardian.py").read_text(encoding="utf-8")
+    assert "pythoncom" not in src and "win32com" not in src
+    devices = guardian.usb_devices()
+    assert isinstance(devices, dict) and devices, "this PC has USB devices in the registry"
+    for vidpid, name in devices.items():
+        assert guardian.VIDPID.fullmatch(vidpid), vidpid
+        assert name and not guardian.SKIP_USB.search(name)  # hubs and bare composite devices are left out
+    assert guardian.USB_KV == "guardian_usb2"  # new source of truth -> re-seeded, no alert storm on first run
+
+
+def test_audio_session_meters_are_reused(monkeypatch):
+    # the same COM-on-the-wrong-thread risk: the meters are built once every few seconds, not per check
+    from nova.core import gestures
+
+    src = (Path(__file__).parents[1] / "nova" / "core" / "gestures.py").read_text(encoding="utf-8")
+    assert "comtypes.CoInitialize()" in src and src.count("CoInitialize") == 1  # once per thread, never per call
+
+    class FakeMeter:
+        def __init__(self, peak):
+            self.peak, self.reads = peak, 0
+
+        def GetPeakValue(self):
+            self.reads += 1
+            return self.peak
+
+    loud, quiet = FakeMeter(0.4), FakeMeter(0.0)
+    gestures._audio.meters, gestures._audio.at = [quiet, loud], time.monotonic()
+    assert gestures.media_playing() is True
+    assert gestures.media_playing() is True
+    assert gestures._audio.meters == [quiet, loud]  # reused, nothing rebuilt
+    gestures._audio.meters = [quiet]
+    assert gestures.media_playing() is False
+
+    class Gone(FakeMeter):
+        def GetPeakValue(self):
+            raise OSError("that app closed")
+
+    gestures._audio.meters = [Gone(0)]
+    assert gestures.media_playing() is False and gestures._audio.meters is None  # rebuilt next time
