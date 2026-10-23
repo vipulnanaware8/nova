@@ -45,7 +45,8 @@ F. Face unlock of Windows is **not possible** (no IR camera, no compiler, and a 
 J. Owner decided **not** to set up face recognition (2026-10-20) → camera guard runs with "any face = owner":
    welcome back + lock when away work, intruder photos are off. Shortcut if they change their mind: tray ›
    Set up my face, or say "set up my face". Windows Hello Face isn't possible (no IR camera); fingerprint set up.
-P. **Google Play**: code ready, .aab built (Session 6). Owner: Play developer account ($25 + ID) → Internal testing →
+P. **Google Play**: .aab rebuilt 2026-10-23 (`Desktop\Nova-play-2026-10-23.aab`, play flavour and upload-key
+   signature verified); listing text ready. Owner: Play developer account ($25 + ID) → Internal testing →
    upload the .aab → add App signing SHA-1/256 to Firebase + register App Check (store/play-console.md) → closed test
    with 12 testers for 14 days → production. Then enforce App Check (website needs reCAPTCHA first).
 W. WhatsApp token is the 24-hour temporary one → permanent System-user token. Morning briefing shows placeholders
