@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -426,3 +427,22 @@ def test_curtain_renders_and_esc_dismisses():
     c.keyPressEvent(QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
     assert quit_calls and not c.isVisible()
     app.processEvents()
+
+
+def test_face_login_app_detection(monkeypatch):
+    # a face-login program (Rohos) signs the user in at the lock screen with the same webcam:
+    # only one program can hold the camera, so Nova must recognise it and keep away
+    assert sentry.FACE_LOGIN_APPS.search("Rohos Face Logon free")
+    assert sentry.FACE_LOGIN_APPS.search("Luxand Blink!")
+    for innocent in ("Google Chrome", "Facebook Messenger", "Nova", "Intel Graphics"):
+        assert not sentry.FACE_LOGIN_APPS.search(innocent), innocent
+    sentry._login_app = (0.0, "")
+    assert isinstance(sentry.face_login_app(), str)  # reads the real registry without raising
+    sentry._login_app = (time.monotonic(), "Rohos Face Logon")
+    assert sentry.face_login_app() == "Rohos Face Logon"  # cached for a minute
+    sentry._login_app = (0.0, "")
+
+
+def test_sentry_leaves_the_camera_to_the_face_login_app():
+    src = (Path(__file__).parents[1] / "nova" / "core" / "sentry.py").read_text(encoding="utf-8")
+    assert "if locked and face_login_app():" in src and "camera left to" in src

@@ -15,8 +15,10 @@ from __future__ import annotations
 import ctypes
 import datetime as dt
 import logging
+import re
 import threading
 import time
+import winreg
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -43,6 +45,42 @@ INTRUDER_DIR = APP_DIR / "intruders"
 
 def models_ready() -> bool:
     return DETECTOR.exists() and RECOGNIZER.exists()
+
+
+# Face-login programs (Rohos Face Logon and friends) sign the user in at the Windows lock screen with the same
+# webcam. Only one program can hold the camera, so Nova keeps away from it while the PC is locked.
+FACE_LOGIN_APPS = re.compile(r"rohos|luxand|blink!|keylemon|face\s*logon|facial\s*login", re.I)
+_login_app: tuple[float, str] = (0.0, "")
+
+
+def face_login_app() -> str:
+    """Name of an installed face-login program, or "" (looked up at most once a minute)."""
+    global _login_app
+
+    if time.monotonic() - _login_app[0] < 60:
+        return _login_app[1]
+    found = ""
+    keys = [(winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall")]
+    for root, path in keys:
+        try:
+            with winreg.OpenKey(root, path) as k:
+                for i in range(winreg.QueryInfoKey(k)[0]):
+                    try:
+                        with winreg.OpenKey(k, winreg.EnumKey(k, i)) as sub:
+                            name = str(winreg.QueryValueEx(sub, "DisplayName")[0])
+                    except OSError:
+                        continue
+                    if FACE_LOGIN_APPS.search(name):
+                        found = name
+                        break
+        except OSError:
+            continue
+        if found:
+            break
+    _login_app = (time.monotonic(), found)
+    return found
 
 
 class Faces:
@@ -283,6 +321,12 @@ class Sentry:
                 continue
             try:
                 locked = pc_locked()
+                if locked and face_login_app():
+                    # a face-login program is signing the user in at the lock screen: leave it the camera
+                    self.state.status = "camera left to " + face_login_app()
+                    if self._stop.wait(EVERY_LOCKED_S - EVERY_S):
+                        return
+                    continue
                 if locked and self._stop.wait(EVERY_LOCKED_S - EVERY_S):
                     return
                 if self._faces is None:
