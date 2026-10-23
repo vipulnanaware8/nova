@@ -22,7 +22,7 @@ Running record of everything done on this project, newest session last.
 | Website (2026-10-15) | **https://nova-assistant-1014430.web.app**: ChatGPT-like web app (`web/public/index.html`, deploy `tools\deploy_web.py`) |
 | Hermes features (2026-10-16) | Telegram bot (paired chat only), searchable past chats + auto memory, self-learned skills, one-time/recurring jobs delivered to Telegram |
 | AI keys (2026-10-15) | Paste any key (14 providers, auto-detected); all saved keys kept, auto-switch on failure |
-| JARVIS features (2026-10-20, PC only) | Guardian (PC health, internet, USB/startup/Defender, phone alerts), camera guard (welcome back, lock when away; intruder photo needs face set-up, owner declined), HUD (full screen Ctrl+Alt+H + corner widget), British female butler persona, slow-AI fallback, briefing from real data, butler nudges, direct Tuya + Home Assistant control, webcam gestures |
+| JARVIS features (2026-10-20/23, PC only) | Face curtain (hide the screen when away, lift on your face), Guardian (PC health, internet, USB/startup/Defender, phone alerts), camera guard (welcome back, lock when away; intruder photo needs face set-up, owner declined), HUD (full screen Ctrl+Alt+H + corner widget), British female butler persona, slow-AI fallback, briefing from real data, butler nudges, direct Tuya + Home Assistant control, webcam gestures |
 | Skipped by owner | backup/restore, Windows installer, cross-device sync, call subtitles, Teams chat, Gemini web search |
 
 **Live configuration on the owner's PC (2026-10-10):** provider = Gemini (`gemini-flash-lite-latest`), only a Gemini
@@ -32,10 +32,13 @@ key saved (no Anthropic key), instant commands on, **speech recognition = cloud 
 **Size (2026-10-10):** ~10,400 lines of application code (desktop Python 8,463 in 59 files, server 423,
 phone TS 999, Kotlin 292, config/tools 187), ~1,240 lines of tests, ~1,050 lines of docs.
 
-**Tests (2026-10-20):** `tools\check_all.py` all pass; desktop `306 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
+**Tests (2026-10-23):** `tools\check_all.py` all pass; desktop `316 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
 (`cd server; ..\.venv\Scripts\python -m pytest tests`), mobile `npx tsc --noEmit` + `npx expo lint` clean.
 
 ### Pending / next steps
+F. Face unlock of Windows is **not possible** (no IR camera, no compiler, and a webcam has no liveness
+   check) → owner chose the **face curtain** instead; the fingerprint stays the real unlock. Code ready, not yet
+   seen live by the owner: walk away 90 s → screen hidden; come back → it lifts.
 J. Owner decided **not** to set up face recognition (2026-10-20) → camera guard runs with "any face = owner":
    welcome back + lock when away work, intruder photos are off. Shortcut if they change their mind: tray ›
    Set up my face, or say "set up my face". Windows Hello Face isn't possible (no IR camera); fingerprint set up.
@@ -820,6 +823,39 @@ tools/make_icons.py  regenerates app icons + store graphics
   with a real key (owner hasn't pasted it) → benchmark speed + tool calling once it's in, then fix the order.
   Gemini still used for: cloud speech-to-text (or local Whisper), live voice (Gemini Live), prompt enhancement,
   phone/website when the PC is off. 268 passed.
+
+## Session 9 — 2026-10-22 → 2026-10-23
+
+- Owner: "do progressive commits, don't include co-authored by Claude" → everything built since the repo-setup
+  commit went up as **11 feature commits** (AI keys, live answers + agent + research, Hermes, WhatsApp + relay,
+  live voice, JARVIS, desktop wiring, phone, web, docs) and was **pushed to github.com/vipulnanaware8/nova**
+  (private, first push, `main` now tracks origin). The Expo module's Gradle cache/build output was committed by
+  mistake in the first commit → untracked and git-ignored. No co-author trailer, ever (saved as a memory).
+- Owner: "face lock app in my PC, use in this Nova to unlock PC". Checked the machine: **no face-unlock app
+  installed** (the registry's `FaceCredentialProvider` is Microsoft's own Hello Face, unavailable without an IR
+  camera), **no C++ compiler** (no Visual Studio / MSVC). Windows only lets its own lock screen sign you in - the
+  lock screen runs on the Winlogon secure desktop, which no normal app may touch - so the supported route is a
+  **credential provider COM DLL** (C++, admin install, stores the Windows password, and a non-IR webcam has no
+  liveness check → a photo would unlock the PC). Not built: security downgrade, and not compilable here.
+  Alternatives offered: face curtain (chosen), keep the fingerprint (set up 2026-10-20), or Rohos Face Logon.
+- **Face curtain** (`nova/ui/curtain.py`, `camera_curtain`, `curtain_lock_after_min` 10): instead of locking
+  Windows when the owner walks away, Nova covers every monitor with a dark full-screen cover (breathing rings,
+  clock, status line) and **lifts it by itself when the camera sees the owner** - the "face unlock" feel without
+  touching Windows credentials. After `curtain_lock_after_min` still away → hands over to the real Windows lock
+  screen (fingerprint). Honest limit, told to the owner: it is privacy, not security (Ctrl+Alt+Del gets past it).
+  Escape hatches so a dark room or a busy camera can never trap the user: **Esc or a click** dismisses it
+  (`Sentry.dismiss_curtain` then marks the owner present so it doesn't pop straight back), and the camera guard
+  lifts it after `BLIND_LIFT_S` (30 s) of unreadable camera.
+- `sentry.observe()` gained `curtain` / `curtain_lock_s` and the actions **curtain / uncurtain**; `Presence`
+  gained `curtained` / `blind_since`. Windows' own lock screen clears the curtain flag; a stranger's face never
+  lifts it (needs enrolment - owner still declines, so today any face lifts it); the curtain's own full-screen
+  window is excluded from the "don't lock during a film" check. Gestures stand down while the curtain is up
+  (`_gesture_active`), otherwise the gesture watcher would hold the camera and the curtain could never lift.
+- Tests: 7 new curtain tests in `tests/test_jarvis.py` (hide/lift, stranger, hand-over to Windows lock, blind
+  camera, Win+L, curtain off, Esc) → **316 passed**; curtain rendered off-screen; Nova restarted via
+  `Open Nova.bat`; check_all all pass.
+- Guardian proved itself in real use today: warned "Memory has been at 97% … chrome.exe (2.1 GB)" and reported
+  the internet dropping and coming back.
 
 ## Session 8 — 2026-10-20
 

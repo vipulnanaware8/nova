@@ -1003,7 +1003,7 @@ class MainWindow(QWidget):
         self.f_g_phone.setChecked(s.guardian_phone_alerts)
         self.f_cam_presence = QCheckBox("Camera: greet me when I come back")
         self.f_cam_presence.setChecked(s.camera_presence)
-        self.f_cam_lock = QCheckBox("Camera: lock the PC when I walk away")
+        self.f_cam_lock = QCheckBox("Camera: lock the PC when I walk away (used when the face curtain is off)")
         self.f_cam_lock.setChecked(s.camera_lock_when_away)
         self.f_cam_away = QSpinBox()
         self.f_cam_away.setRange(30, 1800)
@@ -1011,6 +1011,14 @@ class MainWindow(QWidget):
         self.f_cam_away.setSuffix(" s without me")
         self.f_cam_intruder = QCheckBox("Camera: photo + alert when someone else uses my PC")
         self.f_cam_intruder.setChecked(s.camera_intruder)
+        self.f_curtain = QCheckBox("Face curtain: hide the screen when I leave, lift it when the camera sees me "
+                                   "(privacy only — Windows itself still needs your fingerprint)")
+        self.f_curtain.setChecked(s.camera_curtain)
+        self.f_curtain_lock = QSpinBox()
+        self.f_curtain_lock.setRange(1, 120)
+        self.f_curtain_lock.setValue(s.curtain_lock_after_min)
+        self.f_curtain_lock.setSuffix(" min hidden")
+        self.f_curtain_lock.setToolTip("Still away this long after the curtain came up: lock Windows properly")
         self.face_status = QLabel("")
         self.face_status.setObjectName("muted")
         face_setup = QPushButton("Set up my face")
@@ -1084,6 +1092,8 @@ class MainWindow(QWidget):
         form.addRow("", self.f_cam_lock)
         form.addRow("Lock after", self.f_cam_away)
         form.addRow("", self.f_cam_intruder)
+        form.addRow("", self.f_curtain)
+        form.addRow("Lock Windows after", self.f_curtain_lock)
         form.addRow("My face", face_row)
         form.addRow("", self.f_hud_widget)
         form.addRow("", self.f_gestures)
@@ -1218,6 +1228,8 @@ class MainWindow(QWidget):
             "camera_lock_when_away": self.f_cam_lock.isChecked(),
             "camera_away_s": self.f_cam_away.value(),
             "camera_intruder": self.f_cam_intruder.isChecked(),
+            "camera_curtain": self.f_curtain.isChecked(),
+            "curtain_lock_after_min": self.f_curtain_lock.value(),
             "hud_widget": self.f_hud_widget.isChecked(),
             "gestures": self.f_gestures.isChecked(),
             "butler_nudges": self.f_butler.isChecked(),

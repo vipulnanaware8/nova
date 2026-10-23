@@ -129,6 +129,7 @@ class Controller(QObject):
     sig_face = Signal(str)  # face set-up progress / result
     sig_home_status = Signal(str)
     sig_gesture = Signal(str)
+    sig_curtain = Signal(bool)  # raise / lift the face curtain
 
     def __init__(self, app: QApplication):
         super().__init__()
@@ -1303,14 +1304,18 @@ class Controller(QObject):
 
     def _start_jarvis(self) -> None:
         from nova.core import guardian, sentry
+        from nova.ui.curtain import Curtain
         from nova.ui.hud import Feeds, HudOverlay, HudWidget, Stats
 
         self.guardian = guardian.Guardian(self.settings, self.sig_alert.emit, send_phone=self._send_phone)
         guardian.ACTIVE = self.guardian
         self.guardian.start()
+        self.curtain = Curtain(lambda: self.settings.assistant_name, self._curtain_status)
+        self.curtain.dismissed.connect(lambda: self.sentry.dismiss_curtain())
+        self.sig_curtain.connect(lambda up: self.curtain.raise_curtain() if up else self.curtain.lift())
         self.sentry = sentry.Sentry(self.settings, self.sig_alert.emit,
                                     send_photo=lambda caption, path: self._send_phone(caption, photo=path),
-                                    greet=self._greet)
+                                    greet=self._greet, curtain=self.sig_curtain.emit)
         sentry.ACTIVE = self.sentry
         self.sentry.start()
         self.hud_stats, self.hud_feeds = Stats(), Feeds()
@@ -1341,11 +1346,22 @@ class Controller(QObject):
         self.window.face_forget.connect(self._face_forget)
         self.window.set_face_status(self._face_status())
 
+    def _curtain_status(self) -> str:
+        """The line under the clock on the face curtain."""
+        from nova.core import sentry
+
+        if not sentry.enrolled():
+            return "SHOW YOUR FACE TO COME BACK"
+        who = self.settings.user_title.strip() or self.settings.user_name.strip()
+        return f"LOOKING FOR YOU{', ' + who.upper() if who else ''}"
+
     def _gesture_active(self) -> bool:
         """Gesture thread: is watching the camera useful right now?"""
         from nova.core import gestures
 
         now = time.monotonic()
+        if getattr(self, "sentry", None) is not None and self.sentry.state.curtained:
+            return False  # the camera guard needs the camera to see you and lift the curtain
         if self._confirm_pending or self.tts.speaking or now < self._gesture_paused_until:
             return True
         if now - self._media[0] > 2:

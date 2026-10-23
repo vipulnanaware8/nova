@@ -342,3 +342,87 @@ def test_face_words():
         assert FACE_WORDS.match(text.lower()), text
     for text in ("what is my face shape", "face the music", "set up my phone"):
         assert not FACE_WORDS.match(text)
+
+
+# ------------------------------------------------------------ face curtain
+
+
+def _obsc(p, faces, now, idle=0.0, locked=False, profile=True, lock_after=600.0):
+    """observe() with the face curtain on."""
+    return sentry.observe(p, faces, idle=idle, locked=locked, fullscreen=False, has_profile=profile,
+                          away_s=90, lock_when_away=True, intruder_on=True, now=now,
+                          curtain=True, curtain_lock_s=lock_after)
+
+
+def test_curtain_hides_on_leaving_and_lifts_on_your_face():
+    p = sentry.Presence()
+    assert _obsc(p, [ME], 0) == []
+    assert _obsc(p, [], 100, idle=100) == ["curtain"]  # curtain instead of locking Windows
+    assert p.curtained and p.status == "screen hidden"
+    assert _obsc(p, [], 140, idle=140) == []  # still away: no repeat
+    assert _obsc(p, [ME], 200) == ["uncurtain"]
+    assert not p.curtained and p.present
+
+
+def test_curtain_stays_up_for_a_stranger_and_hands_over_to_windows_lock():
+    p = sentry.Presence()
+    _obsc(p, [ME], 0)
+    assert _obsc(p, [], 100, idle=100) == ["curtain"]
+    assert "uncurtain" not in _obsc(p, [STRANGER], 104, idle=1)  # someone else: the curtain stays
+    assert p.curtained
+    assert _obsc(p, [], 100 + 601, idle=700, lock_after=600) == ["lock"]  # long absence -> real lock screen
+    assert not p.curtained
+
+
+def test_curtain_lifts_when_the_camera_cannot_be_read():
+    # never trap the user: a camera another app grabbed would otherwise keep the curtain up for ever
+    p = sentry.Presence()
+    _obsc(p, [ME], 0)
+    _obsc(p, [], 100, idle=100)
+    assert _obsc(p, None, 110) == [] and p.curtained
+    assert _obsc(p, None, 110 + sentry.BLIND_LIFT_S + 1) == ["uncurtain"]
+    assert not p.curtained
+
+
+def test_windows_lock_screen_replaces_the_curtain():
+    p = sentry.Presence()
+    _obsc(p, [ME], 0)
+    _obsc(p, [], 100, idle=100)
+    assert p.curtained
+    _obsc(p, [], 120, locked=True)  # user pressed Win+L themselves
+    assert not p.curtained
+
+
+def test_curtain_off_still_locks():
+    p = sentry.Presence()
+    _obs(p, [ME], 0)
+    assert _obs(p, [], 100, idle=100) == ["lock"]  # curtain=False in _obs
+
+
+def test_dismiss_curtain_marks_the_user_present(monkeypatch):
+    s = Settings()
+    sent = sentry.Sentry(s, lambda t, speak: None, curtain=lambda up: None)
+    sent.state.curtained, sent.state.present = True, False
+    sent.dismiss_curtain()
+    assert not sent.state.curtained and sent.state.present and sent.state.status == "you're here"
+
+
+@pytest.mark.skipif(not os.environ.get("QT_QPA_PLATFORM", "offscreen"), reason="no Qt")
+def test_curtain_renders_and_esc_dismisses():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QApplication
+
+    from nova.ui.curtain import Curtain
+
+    app = QApplication.instance() or QApplication([])
+    c = Curtain(lambda: "Nova", lambda: "LOOKING FOR YOU, SIR")
+    c.raise_curtain()
+    c.resize(1280, 720)
+    assert c.isVisible() and not c.grab().isNull()
+    quit_calls = []
+    c.dismissed.connect(lambda: quit_calls.append(True))
+    c.keyPressEvent(QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
+    assert quit_calls and not c.isVisible()
+    app.processEvents()

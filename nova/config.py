@@ -177,8 +177,13 @@ class Settings:
     # Camera guard (core/sentry.py, stays on this PC): greet on arrival, lock when away, catch intruders
     camera_presence: bool = True
     camera_lock_when_away: bool = True
-    camera_away_s: int = 90  # no face AND no keyboard/mouse for this long -> lock
+    camera_away_s: int = 90  # no face AND no keyboard/mouse for this long -> curtain (or lock)
     camera_intruder: bool = True
+    # Face curtain (ui/curtain.py): hide the screen when you leave and lift it when the camera sees you again.
+    # Windows itself can only be unlocked by its own lock screen (fingerprint/PIN), so after a long absence
+    # Nova hands over to that.
+    camera_curtain: bool = True
+    curtain_lock_after_min: int = 10  # curtained and still away this long -> real Windows lock
     # Gestures (core/gestures.py): palm = stop Nova, wave = play/pause, thumbs up/down = Allow/Deny.
     # The camera is only on while Nova speaks, media plays or an Allow/Deny question is shown.
     gestures: bool = True

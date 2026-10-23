@@ -37,6 +37,7 @@ EVERY_S, EVERY_LOCKED_S = 4.0, 8.0
 WELCOME_AFTER_S = 5 * 60  # greet only after a real absence
 INTRUDER_HITS = 2  # stranger seen this many checks in a row
 INTRUDER_COOLDOWN_S = 10 * 60
+BLIND_LIFT_S = 30.0  # camera unreadable this long while curtained -> lift it rather than trap the user
 INTRUDER_DIR = APP_DIR / "intruders"
 
 
@@ -164,20 +165,33 @@ class Presence:
     away_since: float = 0.0
     stranger_hits: int = 0
     last_intruder: float = -1e9
+    curtained: bool = False  # the privacy curtain is covering the screen
+    blind_since: float = 0.0  # since when the camera couldn't be read while curtained (0 = it can)
     status: str = "starting"
     events: list = field(default_factory=list)
 
 
 def observe(p: Presence, faces: list[dict] | None, *, idle: float, locked: bool, fullscreen: bool,
-            has_profile: bool, away_s: float, lock_when_away: bool, intruder_on: bool, now: float) -> list[str]:
-    """One camera check. faces=None means no picture this time. Returns actions: "welcome", "lock", "intruder"."""
+            has_profile: bool, away_s: float, lock_when_away: bool, intruder_on: bool, now: float,
+            curtain: bool = False, curtain_lock_s: float = 600.0) -> list[str]:
+    """One camera check. faces=None means no picture this time.
+    Returns actions: "welcome", "curtain", "uncurtain", "lock", "intruder"."""
     actions: list[str] = []
     if faces is None:
         p.status = "camera busy"
+        if p.curtained:  # never leave the user stuck behind a curtain a broken camera can't lift
+            p.blind_since = p.blind_since or now
+            if now - p.blind_since >= BLIND_LIFT_S:
+                p.curtained, p.blind_since = False, 0.0
+                actions.append("uncurtain")
         return actions
+    p.blind_since = 0.0
     owner_here = any(f["owner"] for f in faces) if has_profile else bool(faces)
     stranger = has_profile and not owner_here and any(f["big"] for f in faces)
     if owner_here:
+        if p.curtained:
+            p.curtained = False
+            actions.append("uncurtain")
         if not p.present and p.away_since and now - p.away_since >= WELCOME_AFTER_S and not locked:
             actions.append("welcome")
         p.present, p.last_seen, p.away_since, p.stranger_hits = True, now, 0.0, 0
@@ -196,29 +210,43 @@ def observe(p: Presence, faces: list[dict] | None, *, idle: float, locked: bool,
     if locked:
         if p.present:
             p.present, p.away_since = False, now
+        p.curtained = False  # Windows' own lock screen replaces the curtain
         p.status = p.status if stranger else "PC locked"
         return actions
     gone = now - p.last_seen
     if p.present and gone >= away_s and idle >= away_s and not fullscreen:
         p.present, p.away_since = False, now
-        if lock_when_away:
-            actions.append("lock")
-        p.status = "away"
+        if curtain:
+            p.curtained = True
+            actions.append("curtain")
+            p.status = "screen hidden"
+        else:
+            if lock_when_away:
+                actions.append("lock")
+            p.status = "away"
     elif not stranger:
-        p.status = "away" if not p.present else "you're here"
+        p.status = ("screen hidden" if p.curtained else "away") if not p.present else "you're here"
     if not p.present and not p.away_since:
         p.away_since = now
+    # gone for a long time: hand over to Windows' real lock screen, which needs a fingerprint
+    if p.curtained and p.away_since and now - p.away_since >= curtain_lock_s:
+        p.curtained = False
+        p.status = "locked (long absence)"
+        actions.append("lock")
     return actions
 
 
 class Sentry:
     def __init__(self, settings: Settings, announce: Callable[[str, bool], None],
-                 send_photo: Callable[[str, str], bool] | None = None, greet: Callable[[], str] | None = None):
-        """announce(text, speak); send_photo(caption, path) -> sent to WhatsApp/Telegram; greet() -> welcome text."""
+                 send_photo: Callable[[str, str], bool] | None = None, greet: Callable[[], str] | None = None,
+                 curtain: Callable[[bool], None] | None = None):
+        """announce(text, speak); send_photo(caption, path) -> sent to WhatsApp/Telegram; greet() -> welcome text;
+        curtain(True/False) raises or lifts the privacy curtain over the screen."""
         self.settings = settings
         self.announce = announce
         self.send_photo = send_photo
         self.greet = greet
+        self.curtain = curtain
         self.state = Presence()
         self._stop = threading.Event()
         self._faces: Faces | None = None
@@ -261,20 +289,40 @@ class Sentry:
                     self._faces = Faces()
                 frame = grab_frame()
                 faces = self._faces.look(frame) if frame is not None else None
+                curtain_on = self.settings.camera_presence and self.settings.camera_curtain and self.curtain is not None
                 actions = observe(self.state, faces, idle=idle_seconds(), locked=locked,
-                                  fullscreen=fullscreen_app(), has_profile=bool(self._faces.owner),
+                                  # the curtain is itself a full-screen window; don't mistake it for a film
+                                  fullscreen=fullscreen_app() and not self.state.curtained,
+                                  has_profile=bool(self._faces.owner),
                                   away_s=self.settings.camera_away_s,
                                   lock_when_away=self.settings.camera_presence and self.settings.camera_lock_when_away,
-                                  intruder_on=self.settings.camera_intruder, now=time.monotonic())
+                                  intruder_on=self.settings.camera_intruder, now=time.monotonic(),
+                                  curtain=curtain_on,
+                                  curtain_lock_s=self.settings.curtain_lock_after_min * 60)
                 for action in actions:
                     self._act(action, frame)
             except Exception:
                 log.exception("camera check failed")
                 self._stop.wait(30)
 
+    def dismiss_curtain(self) -> None:
+        """The user pressed Esc behind the curtain: they are obviously here, so don't raise it again at once."""
+        p = self.state
+        p.curtained, p.blind_since = False, 0.0
+        p.present, p.last_seen, p.away_since = True, time.monotonic(), 0.0
+        p.status = "you're here"
+
     def _act(self, action: str, frame) -> None:
-        if action == "lock":
+        if action == "curtain":
+            log.info("nobody at the PC: hiding the screen")
+            self.curtain(True)
+        elif action == "uncurtain":
+            log.info("you're back: lifting the curtain")
+            self.curtain(False)
+        elif action == "lock":
             log.info("nobody at the PC: locking")
+            if self.curtain:
+                self.curtain(False)  # Windows' lock screen takes over
             ctypes.windll.user32.LockWorkStation()
         elif action == "welcome" and self.settings.camera_presence:
             text = self.greet() if self.greet else "Welcome back."
