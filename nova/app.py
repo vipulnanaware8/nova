@@ -130,6 +130,7 @@ class Controller(QObject):
     sig_home_status = Signal(str)
     sig_gesture = Signal(str)
     sig_curtain = Signal(bool)  # raise / lift the face curtain
+    sig_hud_widget_toggle = Signal()  # show / hide the small corner panel
 
     def __init__(self, app: QApplication):
         super().__init__()
@@ -266,10 +267,14 @@ class Controller(QObject):
             ("Open web dashboard", self.open_dashboard),
             ("Set up Voice ID", self.enroll_voice),
             ("Live conversation", lambda: self.start_live()),
-            ("HUD (full screen)", lambda: self.sig_hud_toggle.emit()),
+            (f"HUD full screen ({self.settings.hotkey_hud})", lambda: self.sig_hud_toggle.emit()),
             ("Set up my face", lambda: self._face_setup()),
         ]:
             menu.addAction(text, slot)
+        self.widget_action = QAction(f"Status widget ({self.settings.hotkey_hud_widget})", menu, checkable=True)
+        self.widget_action.setChecked(self.settings.hud_widget)
+        self.widget_action.toggled.connect(lambda on: self._set_hud_widget(on) if hasattr(self, "hud_widget") else None)
+        menu.addAction(self.widget_action)
         self.pause_action = QAction("Pause listening", menu, checkable=True)
         self.pause_action.toggled.connect(self._toggle_pause)
         menu.addAction(self.pause_action)
@@ -406,6 +411,7 @@ class Controller(QObject):
             (self.settings.hotkey_stop, self.sig_stop),
             (self.settings.hotkey_teach_stop, self.sig_teach_stop),
             (self.settings.hotkey_hud, self.sig_hud_toggle),
+            (self.settings.hotkey_hud_widget, self.sig_hud_widget_toggle),
         ]:
             try:
                 keyboard.add_hotkey(hotkey, signal.emit)
@@ -1327,6 +1333,7 @@ class Controller(QObject):
         self.hud_widget.setVisible(self.settings.hud_widget)
         self.sig_hud.connect(lambda on: self.hud.open_hud() if on else self.hud.close_hud())
         self.sig_hud_toggle.connect(self.hud.toggle)
+        self.sig_hud_widget_toggle.connect(self._toggle_hud_widget)
         guardian.HUD = self.sig_hud.emit
         self.sig_face.connect(self._face_ui)
         self.sig_home_status.connect(self.window.set_home_status)
@@ -1440,10 +1447,20 @@ class Controller(QObject):
                 "reminders": reminders[:3],
                 "provider": self.assistant.provider.name if self.assistant else "not set up"}
 
-    def _hud_widget_hidden(self) -> None:
-        self.settings.hud_widget = False
+    def _toggle_hud_widget(self) -> None:
+        """Hotkey / tray: peek at the corner panel, and remember the choice."""
+        self._set_hud_widget(not self.hud_widget.isVisible())
+
+    def _set_hud_widget(self, on: bool) -> None:
+        self.hud_widget.setVisible(on)
+        self.settings.hud_widget = on
         self.settings.save()
-        self.window.f_hud_widget.setChecked(False)
+        self.window.f_hud_widget.setChecked(on)
+        if hasattr(self, "widget_action"):
+            self.widget_action.setChecked(on)
+
+    def _hud_widget_hidden(self) -> None:
+        self._set_hud_widget(False)
 
     def _face_status(self) -> str:
         from nova.core import sentry

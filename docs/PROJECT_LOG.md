@@ -32,10 +32,13 @@ key saved (no Anthropic key), instant commands on, **speech recognition = cloud 
 **Size (2026-10-10):** ~10,400 lines of application code (desktop Python 8,463 in 59 files, server 423,
 phone TS 999, Kotlin 292, config/tools 187), ~1,240 lines of tests, ~1,050 lines of docs.
 
-**Tests (2026-10-23):** `tools\check_all.py` all pass; desktop `316 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
+**Tests (2026-10-23):** `tools\check_all.py` all pass; desktop `321 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
 (`cd server; ..\.venv\Scripts\python -m pytest tests`), mobile `npx tsc --noEmit` + `npx expo lint` clean.
 
 ### Pending / next steps
+R. Owner to install **Rohos Face Logon free** (verified installer in the session scratchpad; signature valid,
+   Defender clean) to unlock Windows by face, then test with Win+L before a reboot. Nova already stands aside for
+   it at the lock screen. If it works, switch Nova to lock Windows as soon as the owner walks away.
 F. Face unlock of Windows is **not possible** (no IR camera, no compiler, and a webcam has no liveness
    check) → owner chose the **face curtain** instead; the fingerprint stays the real unlock. Code ready, not yet
    seen live by the owner: walk away 90 s → screen hidden; come back → it lifts.
@@ -856,6 +859,42 @@ tools/make_icons.py  regenerates app icons + store graphics
   `Open Nova.bat`; check_all all pass.
 - Guardian proved itself in real use today: warned "Memory has been at 97% … chrome.exe (2.1 GB)" and reported
   the internet dropping and coming back.
+
+### 2026-10-23 — "by face I need to open Win"
+
+- Owner insisted on unlocking **Windows itself** with their face. Checked the hardware properly instead of
+  repeating the earlier answer: the built-in webcam is a Realtek `VID_0BDA&PID_5583` with only two interfaces
+  (MI_00 camera, MI_02 firmware), **no IR / depth device anywhere**, no face identity in WinBio, no third-party
+  face-login app, and **no C++ compiler** (no Visual Studio / MSVC). Windows Hello Face takes only an IR camera,
+  and the lock screen lives on the Winlogon secure desktop, so no ordinary program can sign the user in.
+  Options given: IR webcam (~₹5,000-9,000, real Hello), **Rohos Face Logon free** (chosen), or keep fingerprint.
+- **Rohos**: `https://www.rohos.com/rohos_face_logon_free.exe` (HTTPS works), 5.14 MB, v4.0, **built 22 Aug 2021**
+  (lists Windows XP-10, not 11). Verified before handing it over: Authenticode **Valid**, signed by *SafeJKA SRL*,
+  properly timestamped; Defender scan clean. Downloaded to the scratchpad only - **the owner installs it and types
+  their own password**; told them the three risks (2021 login plug-in on a 2026 Windows, photo spoofing, it stores
+  the Windows password) and the recovery route (restore point, Safe Mode → uninstall, fingerprint/PIN still work).
+  Not yet installed by the owner.
+- **Nova stands aside for it** (`sentry.face_login_app()`): when a face-login program is installed (Rohos, Luxand,
+  Blink!, KeyLemon…), Nova stops using the webcam while the PC is locked, because only one program can hold the
+  camera. Detected from the uninstall registry, cached a minute; Microsoft's own `FaceCredentialProvider` is not
+  matched (it needs IR and is unavailable here).
+- Owner: "don't always show this, make a shortcut" (the HUD corner widget) → `hud_widget` now **off by default**,
+  new hotkey **Ctrl+Alt+W** (`hotkey_hud_widget`) plus a checkable tray item "Status widget"; toggling by hotkey,
+  tray or right-click saves the choice. Turned off on the owner's PC. Hotkey hints added to the Settings page.
+- **Two native crashes investigated** (0xC0000409 on 10-20, **0xC0000374 heap corruption in ntdll** on 10-23,
+  both seconds after guardian activity; the supervisor restarted Nova each time). Cause: COM objects created on a
+  worker thread and freed by Python's GC on another thread - Windows had already been logging
+  "exception releasing IUnknown" from that code. Fixes:
+  - `guardian.usb_devices()` **no longer uses WMI/COM**: it reads `HKLM\SYSTEM\CurrentControlSet\Enum\USB`
+    (0.00 s vs 0.72 s, better names). Semantics change to "a device never seen before", so the snapshot moved to
+    kv `guardian_usb2` and re-seeds silently.
+  - `gestures.media_playing()` now **keeps the per-app meters** (rebuilt every 5 s) and calls `CoInitialize()`
+    once per thread instead of on every check, a few times a second.
+  - Gotcha: the device-level `IAudioMeterInformation` reads **0.0 on this Realtek endpoint** even while audio
+    plays, so the per-session meters are the only ones that work here; and a test that played the sound from the
+    test process itself always said "not playing", because Nova deliberately ignores its own audio.
+- Tests: 5 curtain/widget/crash tests added → **321 passed** (`tests/test_jarvis.py` 34, `test_jarvis2.py` 18);
+  Nova restarted via `Open Nova.bat`; check_all all pass (one run failed only on DNS while the hotspot dropped).
 
 ## Session 8 — 2026-10-20
 

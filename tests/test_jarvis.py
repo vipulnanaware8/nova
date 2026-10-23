@@ -446,3 +446,33 @@ def test_face_login_app_detection(monkeypatch):
 def test_sentry_leaves_the_camera_to_the_face_login_app():
     src = (Path(__file__).parents[1] / "nova" / "core" / "sentry.py").read_text(encoding="utf-8")
     assert "if locked and face_login_app():" in src and "camera left to" in src
+
+
+def test_status_widget_is_off_by_default_with_a_hotkey():
+    # the owner didn't want the corner panel on screen all the time: hidden unless asked for
+    s = Settings()
+    assert s.hud_widget is False and s.hotkey_hud_widget == "ctrl+alt+w"
+    src = (Path(__file__).parents[1] / "nova" / "app.py").read_text(encoding="utf-8")
+    assert "(self.settings.hotkey_hud_widget, self.sig_hud_widget_toggle)," in src
+    assert "def _toggle_hud_widget" in src and "self.widget_action" in src
+
+
+def test_toggling_the_widget_saves_the_choice(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from nova.app import Controller
+    from nova import config
+
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    monkeypatch.setattr(config, "APP_DIR", tmp_path)
+    shown = []
+    c = SimpleNamespace(settings=Settings(),
+                        hud_widget=SimpleNamespace(isVisible=lambda: bool(shown and shown[-1]),
+                                                   setVisible=shown.append),
+                        window=SimpleNamespace(f_hud_widget=SimpleNamespace(setChecked=lambda on: None)),
+                        widget_action=SimpleNamespace(setChecked=lambda on: None))
+    c._set_hud_widget = lambda on: Controller._set_hud_widget(c, on)
+    Controller._toggle_hud_widget(c)
+    assert shown == [True] and c.settings.hud_widget is True
+    Controller._toggle_hud_widget(c)
+    assert shown == [True, False] and c.settings.hud_widget is False

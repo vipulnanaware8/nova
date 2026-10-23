@@ -188,8 +188,9 @@ class Settings:
     # The camera is only on while Nova speaks, media plays or an Allow/Deny question is shown.
     gestures: bool = True
     # HUD (ui/hud.py): full-screen status display on a hotkey / "show HUD", and a small corner widget
-    hud_widget: bool = True
-    hotkey_hud: str = "ctrl+alt+h"
+    hud_widget: bool = False  # off by default: the corner panel is a peek, not wallpaper
+    hotkey_hud: str = "ctrl+alt+h"  # full-screen HUD
+    hotkey_hud_widget: str = "ctrl+alt+w"  # small corner panel on / off
 
     # Live task board for multi-step requests
     task_board: bool = True

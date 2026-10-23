@@ -1035,7 +1035,8 @@ class MainWindow(QWidget):
         self.f_butler = QCheckBox("Butler nudges: take a break after long stretches, charge before meetings, "
                                   "it's very late")
         self.f_butler.setChecked(s.butler_nudges)
-        self.f_hud_widget = QCheckBox(f"Show the HUD corner widget (full HUD: {s.hotkey_hud} or say \"show HUD\")")
+        self.f_hud_widget = QCheckBox(f"Keep the small status widget on screen — otherwise {s.hotkey_hud_widget} "
+                                      f"(or the tray menu) shows it when you want it")
         self.f_hud_widget.setChecked(s.hud_widget)
         self.f_meeting_min = QSpinBox()
         self.f_meeting_min.setRange(1, 60)
@@ -1102,6 +1103,7 @@ class MainWindow(QWidget):
         form.addRow("Developer API key", dev_row)
         hotkeys = QLabel(
             f"Hotkeys: type <b>{s.hotkey_text}</b> · talk <b>{s.hotkey_talk}</b> · stop <b>{s.hotkey_stop}</b>"
+            f" · full HUD <b>{s.hotkey_hud}</b> · status widget <b>{s.hotkey_hud_widget}</b>"
         )
         hotkeys.setObjectName("muted")
         form.addRow("", hotkeys)
