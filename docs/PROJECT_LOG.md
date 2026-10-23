@@ -862,6 +862,11 @@ tools/make_icons.py  regenerates app icons + store graphics
 
 ### 2026-10-23 — "by face I need to open Win"
 
+**Scope (owner, 2026-10-23): everything about faces and the camera is PC-only.** No face recognition, camera
+guard, curtain or face unlock on the phone app or the website - they stay a normal assistant. Verified: nothing
+under `mobile/` or `web/` mentions curtain / sentry / intruder / face login; it all lives in `nova/core/sentry.py`,
+`nova/ui/curtain.py`, `nova/core/guardian.py` and the desktop UI.
+
 - Owner insisted on unlocking **Windows itself** with their face. Checked the hardware properly instead of
   repeating the earlier answer: the built-in webcam is a Realtek `VID_0BDA&PID_5583` with only two interfaces
   (MI_00 camera, MI_02 firmware), **no IR / depth device anywhere**, no face identity in WinBio, no third-party
