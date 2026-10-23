@@ -32,7 +32,7 @@ key saved (no Anthropic key), instant commands on, **speech recognition = cloud 
 **Size (2026-10-10):** ~10,400 lines of application code (desktop Python 8,463 in 59 files, server 423,
 phone TS 999, Kotlin 292, config/tools 187), ~1,240 lines of tests, ~1,050 lines of docs.
 
-**Tests (2026-10-23):** `tools\check_all.py` all pass; desktop `321 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
+**Tests (2026-10-23):** `tools\check_all.py` all pass; desktop `322 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
 (`cd server; ..\.venv\Scripts\python -m pytest tests`), mobile `npx tsc --noEmit` + `npx expo lint` clean.
 
 ### Pending / next steps
@@ -893,7 +893,7 @@ tools/make_icons.py  regenerates app icons + store graphics
   - Gotcha: the device-level `IAudioMeterInformation` reads **0.0 on this Realtek endpoint** even while audio
     plays, so the per-session meters are the only ones that work here; and a test that played the sound from the
     test process itself always said "not playing", because Nova deliberately ignores its own audio.
-- Tests: 5 curtain/widget/crash tests added → **321 passed** (`tests/test_jarvis.py` 34, `test_jarvis2.py` 18);
+- Tests: 5 curtain/widget/crash tests added → **322 passed** (`tests/test_jarvis.py` 34, `test_jarvis2.py` 18);
   Nova restarted via `Open Nova.bat`; check_all all pass (one run failed only on DNS while the hotspot dropped).
 
 ## Session 8 — 2026-10-20
