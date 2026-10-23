@@ -95,3 +95,28 @@ def test_canvas_editor():
     for needle in ('id="canvas"', 'id="cv-body"', 'name: "open_canvas"', 'name: "update_canvas"', 'case "open_canvas"',
                    "current.canvas.content.slice(0, 30000)", "!current.canvas && !CANVAS_WORDS.test(text)", "font-family: inherit"):
         assert needle in src, needle
+
+
+def test_play_listing_matches_the_play_build():
+    # the listing described a PC companion app that needed Windows; Nova is a standalone assistant now, and
+    # the Play build has no SMS / calls / Gmail - promising them in the listing gets the release rejected
+    listing = (PAGE.parents[2] / "store" / "listing.md").read_text(encoding="utf-8")
+    assert "<your support email>" not in listing and "<public URL" not in listing
+    assert "privacy.html" in listing and "delete-account.html" in listing
+    name = listing.split("## App name (max 30 characters)")[1].split("##")[0].strip()
+    short = listing.split("## Short description (max 80 characters)")[1].split("##")[0].strip()
+    full = listing.split("## Full description (max 4000 characters)")[1].split("## Category")[0].strip()
+    assert len(name) <= 30 and len(short) <= 80 and len(full) <= 4000
+    english = full.lower()
+    for promise in ("send an sms", "send sms", "make a call", "read your email", "gmail", "reply to email"):
+        assert promise not in english, f"the Play build can't do this: {promise}"
+    assert "hey nova" in english and "optional" in english  # the PC is a bonus, not a requirement
+
+
+def test_local_phone_build_reapplies_signing_after_prebuild():
+    # regression: `expo prebuild --clean` regenerates android/ and wipes the release signing config, so the
+    # build quietly shipped debug-signed output; the build script now patches it back every time
+    src = (PAGE.parents[2] / "tools" / "build_phone_local.py").read_text(encoding="utf-8")
+    assert "def prebuild(" in src and "NOVA_KS_PATH" in src
+    assert "signingConfig signingConfigs.release" in src and "repository.max.retries" in src
+    assert 'os.environ.get("NOVA_FLAVOR", "full")' in src  # play builds need the flavour at prebuild time
