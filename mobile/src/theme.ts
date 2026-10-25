@@ -15,6 +15,7 @@ export type Palette = {
   bubbleUser: string;
   bubbleNova: string;
   input: string;
+  codeBg: string;               // code blocks in Nova's answers
   shadow: string;
   blurTint: 'light' | 'dark';
 };
@@ -36,6 +37,7 @@ export const palettes: Record<'light' | 'dark', Palette> = {
     bubbleUser: '#5e5ce6',
     bubbleNova: '#ffffff',
     input: 'rgba(118,118,128,0.10)',
+    codeBg: 'rgba(118,118,128,0.09)',
     shadow: '#5e5ce6',
     blurTint: 'light',
   },
@@ -55,6 +57,7 @@ export const palettes: Record<'light' | 'dark', Palette> = {
     bubbleUser: '#5e5ce6',
     bubbleNova: '#2c2c2e',
     input: 'rgba(118,118,128,0.24)',
+    codeBg: 'rgba(255,255,255,0.06)',
     shadow: '#000000',
     blurTint: 'dark',
   },

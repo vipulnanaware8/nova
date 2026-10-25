@@ -120,3 +120,61 @@ def test_local_phone_build_reapplies_signing_after_prebuild():
     assert "def prebuild(" in src and "NOVA_KS_PATH" in src
     assert "signingConfig signingConfigs.release" in src and "repository.max.retries" in src
     assert 'os.environ.get("NOVA_FLAVOR", "full")' in src  # play builds need the flavour at prebuild time
+
+
+def test_phone_app_has_chatgpt_style_chat_features():
+    # owner: "like all features from Gemini and ChatGPT" - streaming answers, markdown, a chat list and
+    # per-message actions were the gaps
+    root = PAGE.parents[2] / "mobile"
+    kt = root / "modules" / "nova-phone" / "android" / "src" / "main" / "java" / "expo" / "modules" / "novaphone"
+    gemini = (kt / "Gemini.kt").read_text(encoding="utf-8")
+    assert "streamGenerateContent?alt=sse" in gemini and "fun generateStreaming" in gemini
+    assert "onChunk(piece)" in gemini
+    brain = (kt / "NovaBrain.kt").read_text(encoding="utf-8")
+    assert "Gemini.generateStreaming(key, body) { piece -> ui.chunk(piece) }" in brain
+    assert 'AppBridge.emit("chunk", text)' in brain
+    assert '"copyText"' in (kt / "NovaPhoneModule.kt").read_text(encoding="utf-8")
+
+    assistant = (root / "src" / "Assistant.tsx").read_text(encoding="utf-8")
+    for needle in ("case 'chunk'", "addChunk", "const finish", "const retry", "const stop", "const copy",
+                   "Share.share", "openChat", "deleteChat", "titleFor(c)", "<Markdown text={item.text} />"):
+        assert needle in assistant, needle
+    assert "TypingText" not in assistant  # streaming replaces the fake typing animation
+    types = (root / "modules" / "nova-phone" / "src" / "NovaPhone.types.ts").read_text(encoding="utf-8")
+    assert "'chunk'" in types
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_phone_markdown_renderer(tmp_path):
+    # the renderer is hand-written (no new npm package): check it splits real answers correctly
+    src = (PAGE.parents[2] / "mobile" / "src" / "markdown.tsx").read_text(encoding="utf-8")
+    body = src[src.index("const FENCE"):src.index("function Inline")]
+    body = body.replace("export function", "function")
+    script = body + r"""
+const answer = [
+  '# Title', '', 'Some **bold** and `code` and [a link](https://x.com).', '',
+  '- one', '- two', '1. first', '', '| a | b |', '|---|---|', '| 1 | 2 |', '',
+  '```js', 'const x = 1;', '```', '> quoted',
+].join('\n');
+const blocks = parseBlocks(answer);
+const spans = parseSpans('Some **bold** and `code` and [a link](https://x.com).');
+console.log(JSON.stringify({
+  kinds: blocks.map((b) => b.kind),
+  table: blocks.find((b) => b.kind === 'table').rows,
+  code: blocks.find((b) => b.kind === 'code'),
+  bold: spans.filter((s) => s.bold).map((s) => s.text),
+  codeSpan: spans.filter((s) => s.code).map((s) => s.text),
+  link: spans.filter((s) => s.href).map((s) => [s.text, s.href]),
+}));
+"""
+    # the snippet still has TypeScript types; node strips those from a .ts file, not from `node -e`
+    f = tmp_path / "markdown.ts"
+    f.write_text(script, encoding="utf-8")
+    out = subprocess.run(["node", str(f)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert got["kinds"] == ["h", "p", "li", "li", "li", "table", "code", "quote"]
+    assert got["table"] == [["a", "b"], ["1", "2"]]
+    assert got["code"] == {"kind": "code", "text": "const x = 1;", "lang": "js"}
+    assert got["bold"] == ["bold"] and got["codeSpan"] == ["code"]
+    assert got["link"] == [["a link", "https://x.com"]]

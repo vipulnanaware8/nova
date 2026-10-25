@@ -24,6 +24,8 @@ object NovaBrain {
   interface Ui {
     /** Short progress line ("Calling Mom…"). */
     fun status(text: String)
+    /** A piece of the answer, as the model writes it (streaming). */
+    fun chunk(text: String) {}
     /** Ask the user to allow a risky action; blocks until answered. */
     fun confirm(question: String): Boolean
   }
@@ -71,7 +73,7 @@ object NovaBrain {
           .put("contents", JSONArray(history))
           .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", PhoneTools.declarations(ctx))))
           .put("generationConfig", JSONObject().put("temperature", 0.7))
-        val response = Gemini.generate(key, body)
+        val response = Gemini.generateStreaming(key, body) { piece -> ui.chunk(piece) }
         val content = response.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
           ?: return "Sorry, I didn't get an answer. Please try again."
         if (!content.has("role")) content.put("role", "model")
@@ -284,6 +286,10 @@ class VoiceUi(private val ctx: Context, private val inApp: Boolean) : NovaBrain.
 
   fun heard(text: String) {
     if (inApp) AppBridge.emit("heard", text) else Sphere.update(OrbView.Mode.THINKING, "“$text”")
+  }
+
+  override fun chunk(text: String) {
+    if (inApp) AppBridge.emit("chunk", text)  // the sphere shows the whole answer at the end instead
   }
 
   fun reply(text: String) {

@@ -31,6 +31,8 @@ declare class NovaPhoneModule extends NativeModule<NovaPhoneModuleEvents> {
   /** Forget memories, chat log, personal key and Google account on this phone (account deletion). */
   wipeData(): void;
   isPlayBuild(): boolean;
+  /** Copy text to the phone clipboard. */
+  copyText(text: string): boolean;
   /** One brain: send questions to Nova on the PC when it's online (default on). */
   setUsePc(on: boolean): void;
   pcBrainEnabled(): boolean;

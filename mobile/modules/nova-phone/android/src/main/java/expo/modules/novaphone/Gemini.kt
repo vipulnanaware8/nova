@@ -84,11 +84,83 @@ object Gemini {
   /** One call to one model (no fallbacks), e.g. an image model. */
   fun postModel(key: Access, model: String, body: JSONObject): JSONObject = post(key, model, body)
 
-  private fun post(key: Access, model: String, body: JSONObject): JSONObject {
+  /**
+   * Like generate(), but the answer is handed to onChunk sentence by sentence as the model writes it, the
+   * way ChatGPT and Gemini show their answers appearing. Returns the whole reply in the ordinary
+   * generateContent shape, so callers parse it (and any tool calls) exactly as before.
+   */
+  fun generateStreaming(key: Access, body: JSONObject, onChunk: (String) -> Unit): JSONObject {
+    var last: IOException? = null
+    for (model in MODELS) {
+      val written = StringBuilder()
+      try {
+        return stream(key, model, body) { piece -> written.append(piece); onChunk(piece) }
+      } catch (e: IOException) {
+        last = e
+        // half an answer is already on screen: don't start a second one over the top of it
+        if (written.isNotEmpty()) throw e
+        if (e is GeminiException && e.status != 404 && e.status !in RETRY) throw e
+      }
+    }
+    return generate(key, body)  // streaming unavailable everywhere: fall back to the plain call
+  }
+
+  private fun stream(key: Access, model: String, body: JSONObject, onChunk: (String) -> Unit): JSONObject {
+    val request = build(key, model, "streamGenerateContent?alt=sse", body)
+    client.newCall(request).execute().use { r ->
+      if (!r.isSuccessful) throw error(r.body?.string().orEmpty(), r.code)
+      val source = r.body?.source() ?: throw IOException("Gemini sent no answer")
+      val text = StringBuilder()
+      val calls = ArrayList<JSONObject>()
+      var finish = ""
+      var usage: JSONObject? = null
+      while (true) {
+        val line = source.readUtf8Line() ?: break
+        if (!line.startsWith("data:")) continue
+        val payload = line.removePrefix("data:").trim()
+        if (payload.isEmpty() || payload == "[DONE]") continue
+        val chunk = try { JSONObject(payload) } catch (e: Exception) { continue }
+        chunk.optJSONObject("usageMetadata")?.let { usage = it }
+        val candidate = chunk.optJSONArray("candidates")?.optJSONObject(0) ?: continue
+        candidate.optString("finishReason").takeIf { it.isNotEmpty() }?.let { finish = it }
+        val parts = candidate.optJSONObject("content")?.optJSONArray("parts") ?: continue
+        for (i in 0 until parts.length()) {
+          val part = parts.optJSONObject(i) ?: continue
+          val piece = part.optString("text")
+          if (piece.isNotEmpty()) {
+            text.append(piece)
+            onChunk(piece)
+          }
+          if (part.has("functionCall")) calls.add(part)
+        }
+      }
+      val parts = JSONArray()
+      if (text.isNotEmpty()) parts.put(JSONObject().put("text", text.toString()))
+      for (call in calls) parts.put(call)
+      if (parts.length() == 0) throw IOException("Gemini sent an empty answer")
+      val content = JSONObject().put("role", "model").put("parts", parts)
+      val candidate = JSONObject().put("content", content)
+      if (finish.isNotEmpty()) candidate.put("finishReason", finish)
+      val out = JSONObject().put("candidates", JSONArray().put(candidate))
+      usage?.let { out.put("usageMetadata", it) }
+      return out
+    }
+  }
+
+  private fun error(text: String, code: Int): GeminiException {
+    val message = try {
+      JSONObject(text).getJSONObject("error").optString("message")
+    } catch (e: Exception) {
+      text.take(200)
+    }
+    return GeminiException(message.ifBlank { "HTTP $code" }, code)
+  }
+
+  private fun build(key: Access, model: String, method: String, body: JSONObject): Request {
     val url = if (key.firebaseProject != null) {
-      "https://firebasevertexai.googleapis.com/v1beta/projects/${key.firebaseProject}/models/$model:generateContent"
+      "https://firebasevertexai.googleapis.com/v1beta/projects/${key.firebaseProject}/models/$model:$method"
     } else {
-      "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+      "https://generativelanguage.googleapis.com/v1beta/models/$model:$method"
     }
     val builder = Request.Builder()
       .url(url)
@@ -98,17 +170,13 @@ object Gemini {
       if (key.cert.isNotEmpty()) builder.header("X-Android-Cert", key.cert)
       key.ctx?.let { AppCheck.token(it) }?.let { builder.header("X-Firebase-AppCheck", it) }
     }
-    val request = builder.post(body.toString().toRequestBody("application/json".toMediaType())).build()
-    client.newCall(request).execute().use { r ->
+    return builder.post(body.toString().toRequestBody("application/json".toMediaType())).build()
+  }
+
+  private fun post(key: Access, model: String, body: JSONObject): JSONObject {
+    client.newCall(build(key, model, "generateContent", body)).execute().use { r ->
       val text = r.body?.string().orEmpty()
-      if (!r.isSuccessful) {
-        val message = try {
-          JSONObject(text).getJSONObject("error").optString("message")
-        } catch (e: Exception) {
-          text.take(200)
-        }
-        throw GeminiException(message.ifBlank { "HTTP ${r.code}" }, r.code)
-      }
+      if (!r.isSuccessful) throw error(text, r.code)
       return JSONObject(text)
     }
   }

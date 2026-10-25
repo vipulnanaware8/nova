@@ -162,6 +162,13 @@ class NovaPhoneModule : Module() {
       AppCheck.isPlayBuild(context)
     }
 
+    // Copy an answer (no expo-clipboard dependency needed for one call)
+    Function("copyText") { text: String ->
+      val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+      clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Nova", text))
+      true
+    }
+
     // "Delete my account & data": everything Nova keeps on this phone
     Function("wipeData") {
       NovaBrain.reset()

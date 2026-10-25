@@ -1,10 +1,9 @@
 // Nova on the phone: chat + voice, answers from Gemini, actions on the phone. No PC needed.
 import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Speech from 'expo-speech';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -16,6 +15,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -31,18 +31,20 @@ import { googleSignInStandalone, googleSignOutStandalone } from './googleSignIn'
 import { DELETE_ACCOUNT_URL, PRIVACY_URL, isPlayBuild, reportUrl } from './support';
 import { askAlwaysOnPermissions, smsAndCalls } from './phoneLink';
 import type { Prefs } from './prefs';
-import { FadeIn, GlassCard, Orb, PressScale, ThinkingDots, TypingText, useTheme, type ThemeChoice } from './ui';
+import { loadChats, newChat, saveChats, titleFor, upsert, type Chat, type Msg } from './chats';
+import { Markdown } from './markdown';
+import { FadeIn, GlassCard, Orb, PressScale, ThinkingDots, useTheme, type ThemeChoice } from './ui';
 import type { Profile } from './Welcome';
 
 type FileInfo = { uri: string; name: string; mime: string; size: number };
-type Msg = { id: string; who: 'user' | 'nova' | 'system'; text: string; image?: string; files?: string[] };
+
 
 const fileIcon = (name: string) => /\.(png|jpe?g|webp|gif|heic)$/i.test(name) ? '🖼️' : /\.pdf$/i.test(name) ? '📕'
   : /\.(docx?|odt|txt|md|rtf)$/i.test(name) ? '📝' : /\.(xlsx?|csv|ods)$/i.test(name) ? '📊'
   : /\.(pptx?|odp)$/i.test(name) ? '📽️' : /\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i.test(name) ? '🎵'
   : /\.(mp4|mov|mkv|webm|3gp|avi)$/i.test(name) ? '🎬' : '📄';
 
-const CHAT_FILE = 'nova-chat.json';
+
 const DEVANAGARI = /[ऀ-ॿ]/;
 const QUICK = [
   { icon: '⏰', text: 'Set an alarm for 6 am' },
@@ -56,24 +58,6 @@ const QUICK = [
 let nextId = 0;
 const newId = () => `${Date.now()}-${nextId++}`;
 
-function loadChat(): Msg[] {
-  try {
-    const f = new File(Paths.document, CHAT_FILE);
-    return f.exists ? (JSON.parse(f.textSync()) as Msg[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveChat(msgs: Msg[]) {
-  try {
-    const f = new File(Paths.document, CHAT_FILE);
-    if (!f.exists) f.create();
-    f.write(JSON.stringify(msgs.slice(-100).map((m) => ({ ...m, image: m.who === 'nova' ? m.image : undefined }))));
-  } catch {
-    // chat history is a convenience
-  }
-}
 
 export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
   profile: Profile;
@@ -84,26 +68,96 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
 }) {
   const { p } = useTheme();
   const insets = useSafeAreaInsets();  // keep clear of the status bar and Android's navigation buttons
-  const [msgs, setMsgs] = useState<Msg[]>(loadChat);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [chats, setChats] = useState<Chat[]>([]);   // every past conversation, newest first
+  const [chat, setChat] = useState<Chat>(newChat);  // the one on screen
+  const [drawer, setDrawer] = useState(false);
   const [input, setInput] = useState('');
   const [status, setStatus] = useState('');
   const [phase, setPhase] = useState<'idle' | 'listening' | 'thinking'>('idle');
   const [settings, setSettings] = useState(false);
   const [level, setLevel] = useState(0);
-  const [typingId, setTypingId] = useState<string | null>(null);  // newest Nova reply types itself out
+  const streaming = useRef<string | null>(null);  // id of the answer currently arriving piece by piece
   const [pending, setPending] = useState<FileInfo[]>([]);  // files attached to the next message
   const list = useRef<FlatList<Msg>>(null);
   const name = 'email' in profile ? profile.name.split(' ')[0] : '';
 
   const add = useCallback((m: Omit<Msg, 'id'>) => {
     const id = newId();
-    if (m.who === 'nova') setTypingId(id);
+    setMsgs((prev) => [...prev, { ...m, id }]);
+    return id;
+  }, []);
+
+  /** Text arriving piece by piece: start the answer on the first chunk, then grow it. */
+  const addChunk = useCallback((piece: string) => {
     setMsgs((prev) => {
-      const next = [...prev, { ...m, id }];
-      saveChat(next);
-      return next;
+      const id = streaming.current;
+      if (id && prev.some((m) => m.id === id)) {
+        return prev.map((m) => (m.id === id ? { ...m, text: m.text + piece } : m));
+      }
+      const fresh = newId();
+      streaming.current = fresh;
+      return [...prev, { id: fresh, who: 'nova' as const, text: piece, streamed: true }];
     });
   }, []);
+
+  /** The whole answer is in: settle the streamed message, or add it if nothing streamed. */
+  const finish = useCallback((text: string): boolean => {
+    const id = streaming.current;
+    streaming.current = null;
+    if (!id) return false;
+    setMsgs((prev) => prev.map((m) => (m.id === id ? { ...m, text } : m)));
+    return true;
+  }, []);
+
+  // load the saved conversations once, and open the most recent one
+  useEffect(() => {
+    loadChats().then((saved) => {
+      setChats(saved);
+      if (saved.length) {
+        setChat(saved[0]);
+        setMsgs(saved[0].messages);
+      }
+    });
+  }, []);
+
+  // the conversation on screen, folded into the saved list (worked out, not stored twice)
+  const allChats = useMemo(
+    () => (msgs.length ? upsert(chats, { ...chat, messages: msgs }) : chats),
+    [chats, chat, msgs],
+  );
+
+  // write to the file a moment after the last change - an effect's job is exactly this sort of outside work
+  useEffect(() => {
+    if (!msgs.length) return undefined;
+    const timer = setTimeout(() => saveChats(allChats), 400);
+    return () => clearTimeout(timer);
+  }, [allChats, msgs.length]);
+
+  const openChat = useCallback((c: Chat) => {
+    streaming.current = null;
+    setChat(c);
+    setMsgs(c.messages);
+    setDrawer(false);
+    NovaPhone?.resetChat();  // the brain starts this conversation fresh
+  }, []);
+
+  const startChat = useCallback(() => {
+    openChat(newChat());
+  }, [openChat]);
+
+  const deleteChat = useCallback((id: string) => {
+    setChats((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      saveChats(next);
+      return next;
+    });
+    if (chat.id === id) {
+      setChat(newChat());
+      setMsgs([]);
+      NovaPhone?.resetChat();
+    }
+  }, [chat.id]);
 
   // Permissions + voice engine on first open
   useEffect(() => {
@@ -145,8 +199,12 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
         case 'tool':
           setStatus(e.text);
           break;
+        case 'chunk':  // the answer as the model writes it
+          setStatus('');
+          addChunk(e.text);
+          break;
         case 'reply':
-          if (e.text !== 'Yes?') add({ who: 'nova', text: e.text });
+          if (!finish(e.text) && e.text !== 'Yes?') add({ who: 'nova', text: e.text });
           setStatus('');
           break;
         case 'confirm':
@@ -169,7 +227,7 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
       }
     });
     return () => sub.remove();
-  }, [add]);
+  }, [add, addChunk, finish]);
 
   useEffect(() => {
     setTimeout(() => list.current?.scrollToEnd({ animated: true }), 80);
@@ -182,14 +240,51 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
     setStatus('Thinking…');
     try {
       const reply = await NovaPhone.ask(text, image?.base64 ?? null, image?.mime ?? null);
-      add({ who: 'nova', text: reply });
+      if (!finish(reply)) add({ who: 'nova', text: reply });
       if (prefs.speak) Speech.speak(reply, { language: DEVANAGARI.test(reply) ? 'hi-IN' : 'en-IN' });
     } catch (e) {
+      streaming.current = null;
       add({ who: 'system', text: e instanceof Error ? e.message : String(e) });
     } finally {
       setPhase('idle');
       setStatus('');
     }
+  };
+
+  // ------------------------------------------------- what you can do with a message
+  const copy = (text: string) => {
+    NovaPhone?.copyText(text);
+    setStatus('Copied');
+    setTimeout(() => setStatus((s) => (s === 'Copied' ? '' : s)), 1200);
+  };
+
+  const shareText = (text: string) => {
+    Share.share({ message: text }).catch(() => {});
+  };
+
+  /** Ask the same question again: drop this answer and everything after it. */
+  const retry = (id: string) => {
+    const at = msgs.findIndex((m) => m.id === id);
+    if (at < 1 || phase === 'thinking') return;
+    const question = [...msgs.slice(0, at)].reverse().find((m) => m.who === 'user');
+    if (!question) return;
+    setMsgs(msgs.slice(0, at));
+    ask(question.text);
+  };
+
+  /** Put an earlier question back in the box to change it; the rest of the chat goes. */
+  const edit = (id: string) => {
+    const at = msgs.findIndex((m) => m.id === id);
+    if (at < 0 || phase === 'thinking') return;
+    setInput(msgs[at].text);
+    setMsgs(msgs.slice(0, at));
+  };
+
+  const stop = () => {
+    NovaPhone?.cancel();
+    streaming.current = null;
+    setPhase('idle');
+    setStatus('');
   };
 
   const send = (text?: string) => {
@@ -210,7 +305,7 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
     setStatus(`Reading ${files.length} file${files.length > 1 ? 's' : ''}…`);
     try {
       const reply = await NovaPhone.askFiles(text, JSON.stringify(files));
-      add({ who: 'nova', text: reply });
+      if (!finish(reply)) add({ who: 'nova', text: reply });
       if (prefs.speak) Speech.speak(reply, { language: DEVANAGARI.test(reply) ? 'hi-IN' : 'en-IN' });
     } catch (e) {
       add({ who: 'system', text: e instanceof Error ? e.message : String(e) });
@@ -264,6 +359,10 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <GlassCard style={[styles.header, { borderColor: p.border, paddingTop: insets.top + 10 }]} radius={0}>
         <View style={styles.headerRow}>
+          <PressScale onPress={() => setDrawer(true)} hitSlop={10} style={[styles.pill, { backgroundColor: p.input }]}
+            accessibilityLabel="Your chats">
+            <Text style={{ color: p.text, fontSize: 15 }}>☰</Text>
+          </PressScale>
           <Orb size={30} mode={phase} level={level} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.title, { color: p.text }]}>{prefs.assistantName}</Text>
@@ -314,23 +413,35 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
           ) : item.who === 'user' ? (
             <FadeIn style={{ alignSelf: 'flex-end', maxWidth: '85%' }}>
               {item.image ? <Image source={{ uri: item.image }} style={styles.photo} /> : null}
-              <View style={[styles.bubble, { backgroundColor: p.bubbleUser, borderBottomRightRadius: 6 }]}>
-                {item.files?.map((f) => <Text key={f} style={styles.fileLine} numberOfLines={1}>{fileIcon(f)} {f}</Text>)}
-                {item.text ? <Text style={styles.userText}>{item.text}</Text> : null}
-              </View>
+              <Pressable onLongPress={() => edit(item.id)} delayLongPress={350}>
+                <View style={[styles.bubble, { backgroundColor: p.bubbleUser, borderBottomRightRadius: 6 }]}>
+                  {item.files?.map((f) => <Text key={f} style={styles.fileLine} numberOfLines={1}>{fileIcon(f)} {f}</Text>)}
+                  {item.text ? <Text style={styles.userText}>{item.text}</Text> : null}
+                </View>
+              </Pressable>
             </FadeIn>
           ) : (
             <FadeIn style={{ alignSelf: 'flex-start', maxWidth: '85%' }}>
               <View style={[styles.bubble, styles.novaBubble, { backgroundColor: p.bubbleNova, shadowColor: p.shadow }]}>
                 {item.image ? <Image source={{ uri: item.image }} style={styles.picture} resizeMode="cover" /> : null}
-                <TypingText text={item.text} animate={item.id === typingId}
-                  style={{ color: p.text, fontSize: 15.5, lineHeight: 22 }} />
+                <Markdown text={item.text} />
               </View>
               {item.text ? (
-                <Pressable hitSlop={8} onPress={() => Linking.openURL(reportUrl(item.text))}
-                  accessibilityLabel="Report this answer" style={styles.report}>
-                  <Text style={{ color: p.muted, fontSize: 11.5 }}>⚑ Report</Text>
-                </Pressable>
+                <View style={styles.actions}>
+                  <Pressable hitSlop={8} onPress={() => copy(item.text)} accessibilityLabel="Copy answer">
+                    <Text style={[styles.action, { color: p.muted }]}>⧉ Copy</Text>
+                  </Pressable>
+                  <Pressable hitSlop={8} onPress={() => retry(item.id)} accessibilityLabel="Ask again">
+                    <Text style={[styles.action, { color: p.muted }]}>↻ Retry</Text>
+                  </Pressable>
+                  <Pressable hitSlop={8} onPress={() => shareText(item.text)} accessibilityLabel="Share answer">
+                    <Text style={[styles.action, { color: p.muted }]}>↗ Share</Text>
+                  </Pressable>
+                  <Pressable hitSlop={8} onPress={() => Linking.openURL(reportUrl(item.text))}
+                    accessibilityLabel="Report this answer">
+                    <Text style={[styles.action, { color: p.muted }]}>⚑ Report</Text>
+                  </Pressable>
+                </View>
               ) : null}
             </FadeIn>
           )
@@ -365,7 +476,12 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
           onSubmitEditing={() => send()}
           returnKeyType="send"
         />
-        {input.trim() || pending.length ? (
+        {phase === 'thinking' ? (
+          <PressScale onPress={stop} style={[styles.round, { backgroundColor: p.danger }]}
+            accessibilityLabel="Stop">
+            <Text style={{ color: '#fff', fontSize: 15 }}>■</Text>
+          </PressScale>
+        ) : input.trim() || pending.length ? (
           <PressScale onPress={() => send()} style={[styles.round, { backgroundColor: p.accent }]}>
             <Text style={{ color: '#fff', fontSize: 18 }}>↑</Text>
           </PressScale>
@@ -378,9 +494,43 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
         )}
       </GlassCard>
 
+      <Modal visible={drawer} animationType="slide" transparent onRequestClose={() => setDrawer(false)}>
+        <Pressable style={styles.drawerBack} onPress={() => setDrawer(false)}>
+          <Pressable style={[styles.drawer, { backgroundColor: p.glassStrong, paddingTop: insets.top + 14 }]}
+            onPress={(e) => e.stopPropagation()}>
+            <View style={styles.headerRow}>
+              <Text style={[styles.title, { color: p.text, flex: 1 }]}>Your chats</Text>
+              <PressScale onPress={startChat} style={[styles.pill, { backgroundColor: p.accent }]}>
+                <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>+ New</Text>
+              </PressScale>
+            </View>
+            <ScrollView style={{ marginTop: 6 }}>
+              {allChats.length === 0 ? (
+                <Text style={{ color: p.muted, paddingVertical: 14 }}>Nothing saved yet.</Text>
+              ) : allChats.map((c) => (
+                <View key={c.id} style={[styles.drawerRow, { borderBottomWidth: 1, borderBottomColor: p.border }]}>
+                  <Pressable style={{ flex: 1 }} onPress={() => openChat(c)}>
+                    <Text numberOfLines={1}
+                      style={{ color: c.id === chat.id ? p.accent : p.text, fontSize: 14.5, fontWeight: c.id === chat.id ? '600' : '400' }}>
+                      {titleFor(c)}
+                    </Text>
+                    <Text style={{ color: p.muted, fontSize: 11, marginTop: 2 }}>
+                      {new Date(c.at).toLocaleDateString()} · {c.messages.length} messages
+                    </Text>
+                  </Pressable>
+                  <Pressable hitSlop={10} onPress={() => deleteChat(c.id)} accessibilityLabel="Delete chat">
+                    <Text style={{ color: p.muted, fontSize: 15 }}>🗑</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <SettingsSheet visible={settings} onClose={() => setSettings(false)} profile={profile} prefs={prefs}
         onPrefs={onPrefs} onProfile={onProfile} onOpenPc={onOpenPc}
-        onClearChat={() => { setMsgs([]); saveChat([]); NovaPhone?.resetChat(); }} />
+        onClearChat={startChat} />
     </KeyboardAvoidingView>
   );
 }
@@ -593,6 +743,11 @@ const styles = StyleSheet.create({
   quickWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
   quick: { width: 108, minHeight: 92, paddingVertical: 14, paddingHorizontal: 12 },
   bubble: { borderRadius: 20, paddingHorizontal: 15, paddingVertical: 10 },
+  actions: { flexDirection: 'row', gap: 14, marginLeft: 14, marginTop: 4, flexWrap: 'wrap' },
+  action: { fontSize: 11.5 },
+  drawerBack: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.35)' },
+  drawer: { flex: 1, marginRight: 70, paddingHorizontal: 16, paddingBottom: 20 },
+  drawerRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 4, gap: 10 },
   report: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingTop: 3 },
   novaBubble: { borderBottomLeftRadius: 6, shadowOpacity: 0.07, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
   userText: { color: '#fff', fontSize: 15, lineHeight: 21 },
