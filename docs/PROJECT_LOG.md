@@ -36,6 +36,10 @@ phone TS 999, Kotlin 292, config/tools 187), ~1,240 lines of tests, ~1,050 lines
 (`cd server; ..\.venv\Scripts\python -m pytest tests`), mobile `npx tsc --noEmit` + `npx expo lint` clean.
 
 ### Pending / next steps
+U. **The phone has never been tested.** `Desktop\Nova-phone-hud.apk` (61 MB) has the new chat features
+   (streaming, markdown, chat list, message buttons) and the HUD look. The phone has never appeared in
+   `adb devices`: Auto Blocker off → Developer options → USB debugging → Allow.
+W2. **The website's HUD look is written but not deployed** — run `tools\deploy_web.py` once the owner agrees.
 R. Owner to install **Rohos Face Logon free** (verified installer in the session scratchpad; signature valid,
    Defender clean) to unlock Windows by face, then test with Win+L before a reboot. Nova already stands aside for
    it at the lock screen. If it works, switch Nova to lock Windows as soon as the owner walks away.
