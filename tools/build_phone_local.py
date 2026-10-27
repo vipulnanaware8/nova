@@ -28,6 +28,8 @@ SIGNING = """        release {
         }
         debug {"""
 GRADLE_PROPS = """
+# only 64-bit ARM: every modern phone, and half the download size of an all-architecture build
+reactNativeArchitectures=arm64-v8a
 org.gradle.workers.max=2
 org.gradle.parallel=false
 # slow / unstable phone-hotspot internet: longer timeouts and more download retries

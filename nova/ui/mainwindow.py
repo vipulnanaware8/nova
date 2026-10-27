@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
     QInputDialog, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox, QTableWidget,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from nova.config import Settings
 from nova.core.actionlog import ActionLog
 from nova.core.tools import ASK, BLOCKED, REGISTRY, SAFE
+from nova.ui import theme
 from nova.ui.widgets import AttachmentBar, ChatInput, ChatView, DropArea, HomePage, NavTabs
 
 # Edge neural voices Nova can speak with (personality & voice, CE-7)
@@ -1241,6 +1242,31 @@ class MainWindow(QWidget):
             "dev_api_enabled": self.f_devapi.isChecked(),
             "_autostart": self.f_autostart.isChecked(),
         })
+
+    def paintEvent(self, e) -> None:
+        """The HUD behind everything: a faint grid and two soft lights, so the window has depth."""
+        super().paintEvent(e)
+        if theme.resolve(self.settings.theme) != "dark":
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        for centre, colour, size in (((w * 0.78, h * 0.12), QColor(90, 210, 255), max(w, h) * 0.55),
+                                     ((w * 0.12, h * 0.95), QColor(139, 124, 255), max(w, h) * 0.45)):
+            glow = QRadialGradient(QPointF(*centre), size)
+            tint = QColor(colour)
+            tint.setAlpha(34)
+            glow.setColorAt(0.0, tint)
+            tint2 = QColor(colour)
+            tint2.setAlpha(0)
+            glow.setColorAt(1.0, tint2)
+            p.fillRect(self.rect(), glow)
+        p.setPen(QPen(QColor(90, 210, 255, 10), 1))
+        for x in range(0, w, 46):
+            p.drawLine(x, 0, x, h)
+        for y in range(0, h, 46):
+            p.drawLine(0, y, w, y)
+        p.end()
 
     def closeEvent(self, e) -> None:
         # Closing the window keeps Nova running in the tray (SRS 1.3)

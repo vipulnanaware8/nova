@@ -1,10 +1,10 @@
-// Soft iOS-style UI kit: theme, animated pastel background, cards, voice orb, typing text,
-// thinking dots, press feedback (with haptics), waveform and fade-in.
+// Nova HUD kit: theme, the lit grid background, glass cards, the voice orb, thinking dots,
+// press feedback (with haptics), waveform and fade-in. Same look as the desktop app and the website.
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Animated, Easing, Pressable, StyleSheet, Text, useColorScheme, View,
+  Animated, Easing, Pressable, StyleSheet, Text, useColorScheme, useWindowDimensions, View,
   type PressableProps, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 
@@ -27,7 +27,9 @@ export function ThemeProvider({ choice, onChange, children }: {
 export const useTheme = () => useContext(Ctx);
 
 /** One pastel blob that drifts slowly in a loop. */
-function Blob({ color, size, x, y, duration }: { color: string; size: number; x: number; y: number; duration: number }) {
+function Blob({ color, size, x, y, duration, opacity = 0.55 }: {
+  color: string; size: number; x: number; y: number; duration: number; opacity?: number;
+}) {
   const [t] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const loop = Animated.loop(Animated.sequence([
@@ -43,21 +45,35 @@ function Blob({ color, size, x, y, duration }: { color: string; size: number; x:
   return (
     <Animated.View style={{
       position: 'absolute', left: x, top: y, width: size, height: size, borderRadius: size / 2,
-      backgroundColor: color, opacity: 0.55, transform: [{ translateX }, { translateY }, { scale }],
+      backgroundColor: color, opacity, transform: [{ translateX }, { translateY }, { scale }],
     }} />
   );
 }
 
-/** Soft gradient background with slowly drifting pastel blobs. */
+/** The HUD grid, drawn with thin lines — the same one behind the desktop window. */
+function Grid({ color, step = 46 }: { color: string; step?: number }) {
+  const { width, height } = useWindowDimensions();
+  const lines = [];
+  for (let x = 0; x < width; x += step) {
+    lines.push(<View key={`v${x}`} style={{ position: 'absolute', left: x, top: 0, bottom: 0, width: 1, backgroundColor: color }} />);
+  }
+  for (let y = 0; y < height; y += step) {
+    lines.push(<View key={`h${y}`} style={{ position: 'absolute', top: y, left: 0, right: 0, height: 1, backgroundColor: color }} />);
+  }
+  return <>{lines}</>;
+}
+
+/** Nova's background: deep gradient, faint grid, and two lights that breathe behind it. */
 export function GlassBackground({ children }: { children: ReactNode }) {
   const { p } = useTheme();
+  const dark = p.mode === 'dark';
   return (
     <View style={{ flex: 1, backgroundColor: p.bg[0] }}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <LinearGradient colors={p.bg} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
-        <Blob color={p.blobs[0]} size={340} x={-120} y={-100} duration={9000} />
-        <Blob color={p.blobs[1]} size={300} x={180} y={380} duration={11000} />
-        <Blob color={p.blobs[2]} size={240} x={-60} y={620} duration={13000} />
+        <Blob color={p.blobs[0]} size={360} x={-110} y={-130} duration={9000} opacity={dark ? 0.16 : 0.5} />
+        <Blob color={p.blobs[1]} size={320} x={170} y={430} duration={11000} opacity={dark ? 0.14 : 0.45} />
+        <Grid color={dark ? 'rgba(90,210,255,0.045)' : 'rgba(10,110,170,0.05)'} />
       </View>
       {children}
     </View>

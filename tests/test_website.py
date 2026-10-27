@@ -119,6 +119,8 @@ def test_local_phone_build_reapplies_signing_after_prebuild():
     src = (PAGE.parents[2] / "tools" / "build_phone_local.py").read_text(encoding="utf-8")
     assert "def prebuild(" in src and "NOVA_KS_PATH" in src
     assert "signingConfig signingConfigs.release" in src and "repository.max.retries" in src
+    # regression: a prebuild wiped the arm64-only setting and the APK doubled to 127 MB
+    assert "reactNativeArchitectures=arm64-v8a" in src
     assert 'os.environ.get("NOVA_FLAVOR", "full")' in src  # play builds need the flavour at prebuild time
 
 

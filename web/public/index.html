@@ -7,14 +7,25 @@
 <title>Nova</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><radialGradient id='g' cx='35%25' cy='30%25'><stop offset='0' stop-color='%23fff'/><stop offset='.35' stop-color='%2364d2ff'/><stop offset='.8' stop-color='%235e5ce6'/><stop offset='1' stop-color='%23bf5af2'/></radialGradient></defs><circle cx='32' cy='32' r='28' fill='url(%23g)'/></svg>">
 <style>
-  :root { --bg: #f2f2f7; --side: #ebebf0; --card: #fff; --text: #1c1c1e; --muted: #8e8e93; --border: rgba(60,60,67,.12);
-          --fill: rgba(118,118,128,.10); --accent: #5e5ce6; --bad: #ff3b30; --user: #5e5ce6; --nova: #fff;
-          --blob1: #d9d3ff; --blob2: #c9ecff; --shadow: 0 6px 24px rgba(94,92,230,.08), 0 1px 3px rgba(0,0,0,.04); }
+  /* Nova HUD palette: the same colours as the desktop app (nova/ui/theme.py) and the phone (theme.ts).
+     Daylight first, then the real one — deep blue-black with cyan and violet light. */
+  :root { --bg: #f0f5fb; --side: #e7eff8; --card: rgba(255,255,255,.92); --text: #0c1a2b; --muted: #5a7184;
+          --border: rgba(10,110,170,.18); --fill: rgba(10,110,170,.07); --accent: #0a84d8; --accent2: #6b4bff;
+          --bad: #ff453a; --user: #0a84d8; --nova: #fff; --blob1: #9ed8f5; --blob2: #b9b0ff; --grid: rgba(10,110,170,.05);
+          --glow: rgba(10,132,216,.30); --on-accent: #fff;  /* dark accent in daylight: white reads on it */
+          --shadow: 0 6px 24px rgba(10,132,216,.10), 0 1px 3px rgba(0,0,0,.04); }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #000; --side: #111113; --card: #1c1c1e; --text: #f2f2f7; --border: rgba(255,255,255,.08);
-            --fill: rgba(118,118,128,.22); --accent: #7d7aff; --nova: #1c1c1e; --blob1: #3b3680; --blob2: #0f4c66;
-            --shadow: 0 6px 24px rgba(0,0,0,.4); }
+    :root { --bg: #04070f; --side: rgba(8,14,26,.82); --card: rgba(13,21,36,.78); --text: #e9f4ff; --muted: #8099b4;
+            --border: rgba(90,210,255,.16); --fill: rgba(90,210,255,.08); --accent: #5ad2ff; --accent2: #8b7cff;
+            --user: #1b3a63; --nova: rgba(16,26,43,.92); --blob1: #5ad2ff; --blob2: #8b7cff; --grid: rgba(90,210,255,.045);
+            --glow: rgba(90,210,255,.45); --on-accent: #04070f;  /* bright cyan: near-black reads on it */
+            --shadow: 0 10px 30px rgba(0,0,0,.5), 0 0 0 1px rgba(90,210,255,.06); }
   }
+  /* the HUD grid, drawn with two repeating gradients so it costs nothing */
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px),
+                      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 46px 46px; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; }
@@ -26,7 +37,8 @@
   body::after { background: var(--blob2); bottom: -200px; right: -100px; animation: drift 24s ease-in-out infinite alternate-reverse; }
   @keyframes drift { to { transform: translate(80px, 60px) scale(1.12); } }
   button { font: inherit; cursor: pointer; }
-  .orb { border-radius: 50%; flex: none; background: radial-gradient(circle at 32% 30%, #fff, #64d2ff 30%, var(--accent) 72%, #bf5af2);
+  .orb { border-radius: 50%; flex: none; box-shadow: 0 0 30px var(--glow);
+         background: radial-gradient(circle at 32% 30%, #fff, var(--accent) 34%, var(--accent2) 78%, #2a1b6b);
          box-shadow: 0 0 30px rgba(100,210,255,.5); animation: breathe 3.5s ease-in-out infinite; }
   .orb.busy { animation: spin 1.2s linear infinite, breathe 1s ease-in-out infinite; }
   @keyframes breathe { 50% { transform: scale(1.07); } }
@@ -44,7 +56,8 @@
           transition: transform .2s cubic-bezier(.2,.8,.2,1.4), background .2s; }
   .pill:hover { background: var(--fill); } .pill:active { transform: scale(.97); }
   .pill svg { width: 20px; height: 20px; }
-  .pill.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pill.primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); border: none;
+                  color: var(--on-accent); font-weight: 700; box-shadow: 0 0 20px var(--glow); }
   .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; margin: 16px 0; }
   .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
   .field { width: 100%; padding: 13px 18px; margin: 0 0 10px; border-radius: 14px; border: 1px solid var(--border);
@@ -69,7 +82,8 @@
   .chat-item .del { opacity: 0; border: none; background: none; color: var(--muted); padding: 0 4px; }
   .chat-item:hover .del { opacity: 1; }
   .me { display: flex; align-items: center; gap: 10px; padding: 10px 8px 2px; border-top: 1px solid var(--border); margin-top: 8px; }
-  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center;
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent2));
+            color: var(--on-accent); display: grid; place-items: center;
             font-weight: 700; flex: none; overflow: hidden; }
   .pcbadge { margin-left: 8px; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--fill); color: var(--muted); }
   .by { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
