@@ -861,6 +861,44 @@ tools/make_icons.py  regenerates app icons + store graphics
 - Guardian proved itself in real use today: warned "Memory has been at 97% … chrome.exe (2.1 GB)" and reported
   the internet dropping and coming back.
 
+### 2026-10-25 → 27 — phone app like ChatGPT/Gemini, then one "Nova HUD" look everywhere
+
+- Owner: "is my phone Nova like all features from Gemini and ChatGPT, and UI too, with no bug?" Answered
+  honestly from the code: ahead on the wake word, 26 phone actions and the PC relay; **behind on five things**
+  - no streaming, no markdown, one endless chat, no message buttons, no live voice. And nothing had ever run on
+  a real phone, so "no bug" could not be claimed. Owner chose to close four of the five, and a full test pass.
+- **Streaming** (`Gemini.generateStreaming`): `streamGenerateContent?alt=sse`, text handed to `onChunk` as the
+  model writes it, then reassembled into the ordinary generateContent shape so `NovaBrain` (and tool calls) parse
+  it unchanged; falls back to the plain call if streaming fails anywhere, and refuses to restart an answer that
+  is already half on screen. `NovaBrain.Ui.chunk()` → `AppBridge.emit("chunk")` → the app grows the message.
+- **Markdown** (`mobile/src/markdown.tsx`, hand-written, no new npm package): headings, bold/italic, inline code,
+  bullet and numbered lists, quotes, links, tables, and code blocks with a Copy button (clipboard through a new
+  native `copyText`, so expo-clipboard isn't needed). `parseBlocks`/`parseSpans` are unit-tested through node.
+- **Chat list** (`mobile/src/chats.ts`): separate conversations in one JSON file (SecureStore is for small
+  secrets), titled from the first question, drawer with New / switch / delete, 60 chats × 200 messages.
+- **Message actions**: Copy, Retry, Share (RN `Share`), ⚑ Report under every answer; long-press your own message
+  to edit it; a red Stop button replaces the mic while an answer is being written (native `cancel`).
+- Caught by the tools, not by me: the linter rejected setting state inside the chat-saving effect (restructured so
+  the effect only writes the file, the list is a `useMemo`), and a test of mine was silently broken because a
+  Python string turned `\n` into a real newline inside the JS snippet (raw string; node needs a `.ts` *file* to
+  strip types, `node -e` won't).
+- **A regression I caused**: `expo prebuild --clean` wipes `reactNativeArchitectures`, so the APK built every
+  architecture and **doubled to 127 MB**. `tools/build_phone_local.py` now restores it with the signing config;
+  regression test. Rebuilt at 61 MB.
+- Owner: "change UI, make it more advanced, next gen" → chose **all three surfaces, glowing dark sci-fi, rich but
+  purposeful motion**. Built one **Nova HUD** design language: deep blue-black `#04070f`, panels edged in cyan
+  light, a cyan `#5ad2ff` → violet `#8b7cff` accent, a 46 px grid and two soft lights behind everything, and
+  Nova's replies with a lit left edge. "Daylight" keeps the same design with a darker accent (`#0a84d8`) for
+  sunlight. Carried into `nova/ui/theme.py` (+ a `paintEvent` on the main window for the grid and glows),
+  `mobile/src/theme.ts` and `ui.tsx` (the drifting pastel blobs became the grid and two lights), and the
+  website's CSS variables (grid via two repeating gradients, so it costs nothing).
+  Checked by rendering: PC off-screen, website in Edge via Playwright in both schemes - which caught dark text on
+  a mid-blue button in daylight (`--on-accent`).
+- 326 desktop tests pass; phone typecheck + lint clean; Nova restarted. Phone APK with the new look:
+  `Desktop\Nova-phone-hud.apk` (61 MB). **Website not deployed yet - waiting for the owner's go-ahead.**
+- **Still not done: nothing has run on a real phone.** The owner's Samsung has never appeared in `adb devices`
+  (needs Auto Blocker off, Developer options → USB debugging, then Allow). The full test pass is outstanding.
+
 ### 2026-10-23 — "want to launch it ASAP" (phone app)
 
 - Owner chose **both paths**: share the APK now, prepare Google Play in parallel.
