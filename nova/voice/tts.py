@@ -16,6 +16,8 @@ log = logging.getLogger("nova.tts")
 
 DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 EDGE_SAMPLE_RATE = 24000
+SAPI_ASYNC = 1   # ISpVoice::Speak flags: don't block the caller
+SAPI_PURGE = 2   # throw away anything still queued
 
 
 def split_for_speech(text: str, min_len: int = 60) -> list[str]:
@@ -131,12 +133,58 @@ class TextToSpeech:
         sd.stop()
 
     def _speak_offline(self, text: str) -> None:
-        import pyttsx3
+        """Windows' own voice, used when Edge can't be reached. Spoken on one dedicated thread - see below."""
+        done = threading.Event()
+        _offline_jobs().put((text, self._stop, done))
+        done.wait(180)
 
-        engine = pyttsx3.init()
-        engine.connect("started-word", lambda *a, **k: self._stop.is_set() and engine.stop())
-        engine.say(text)
-        engine.runAndWait()
+
+# The offline voice talks to SAPI through COM. A COM object must be created and released on the same thread,
+# and pyttsx3 hands back one cached engine to every caller - so speaking from Nova's worker threads was
+# corrupting the process heap (three crashes, 0xC0000374 / 0xC0000409 in ntdll, each one seconds after the
+# internet dropped and Edge TTS fell back to this). Now one thread owns the voice for the life of the app.
+_offline_q: "queue.Queue | None" = None
+_offline_lock = threading.Lock()
+
+
+def _offline_jobs() -> queue.Queue:
+    global _offline_q
+
+    with _offline_lock:
+        if _offline_q is None:
+            _offline_q = queue.Queue()
+            threading.Thread(target=_offline_voice_loop, args=(_offline_q,), name="tts-offline",
+                             daemon=True).start()
+        return _offline_q
+
+
+def _offline_voice_loop(jobs: queue.Queue) -> None:
+    import comtypes.client
+    import pythoncom
+
+    pythoncom.CoInitialize()  # this thread keeps its apartment, and the voice, for the whole run
+    try:
+        voice = comtypes.client.CreateObject("SAPI.SpVoice")
+    except Exception:
+        log.exception("Windows' offline voice is unavailable")
+        voice = None
+    while True:
+        text, stop, done = jobs.get()
+        try:
+            # spoken asynchronously and watched from this same thread, so "stop" lands within a moment
+            # without any other thread ever touching the COM object
+            for sentence in split_for_speech(text) if voice is not None else []:
+                if stop.is_set():
+                    break
+                voice.Speak(sentence, SAPI_ASYNC)
+                while not voice.WaitUntilDone(120):
+                    if stop.is_set():
+                        voice.Speak("", SAPI_ASYNC | SAPI_PURGE)  # drop whatever is still queued
+                        break
+        except Exception:
+            log.exception("offline voice failed")
+        finally:
+            done.set()
 
 
 def chime(kind: str = "listen") -> None:

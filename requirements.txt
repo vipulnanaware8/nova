@@ -8,7 +8,8 @@ vosk>=0.3.45
 edge-tts>=7.3.1  # older versions get 403 from Microsoft (token change)
 python-docx>=1.1  # Deep Research reports as Word files
 miniaudio>=1.61
-pyttsx3>=2.98
+# pyttsx3 removed 2026-10-27: its cached SAPI engine was shared across threads and corrupted the heap;
+# nova/voice/tts.py now drives SAPI through comtypes on one dedicated thread (comtypes comes with pycaw)
 keyboard>=0.13.5
 psutil>=6.0
 pycaw>=20240316

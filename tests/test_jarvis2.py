@@ -304,3 +304,42 @@ def test_audio_session_meters_are_reused(monkeypatch):
 
     gestures._audio.meters = [Gone(0)]
     assert gestures.media_playing() is False and gestures._audio.meters is None  # rebuilt next time
+
+
+def test_offline_voice_speaks_on_one_owned_thread(monkeypatch):
+    # three crashes (0xC0000374 / 0xC0000409 in ntdll) each came seconds after the internet dropped and Edge
+    # TTS fell back to the Windows voice: pyttsx3 handed the same cached SAPI engine to every worker thread,
+    # and a COM object used across threads corrupts the heap. One thread owns the voice now.
+    import threading as _threading
+
+    from nova.voice import tts
+
+    src = (Path(__file__).parents[1] / "nova" / "voice" / "tts.py").read_text(encoding="utf-8")
+    assert "import pyttsx3" not in src and "pyttsx3.init" not in src  # only named in the comment explaining why
+    assert 'name="tts-offline"' in src and "pythoncom.CoInitialize()" in src
+
+    spoken, threads = [], set()
+
+    class FakeVoice:
+        def Speak(self, text, flags=0):  # noqa: N802 - the COM method's own name
+            threads.add(_threading.current_thread().name)
+            if text:
+                spoken.append(text)
+            return 1
+
+        def WaitUntilDone(self, ms):  # noqa: N802
+            return True
+
+    monkeypatch.setattr(tts, "_offline_q", None)
+    import comtypes.client
+
+    monkeypatch.setattr(comtypes.client, "CreateObject", lambda name: FakeVoice())
+    speaker = tts.TextToSpeech({"en": "en-GB-SoniaNeural"})
+    speaker._stop.clear()
+    speaker._speak_offline("First sentence here, long enough to stand alone. Second one follows it.")
+    done = _threading.Event()
+    _threading.Thread(target=lambda: (speaker._speak_offline("From another thread entirely."), done.set())).start()
+    assert done.wait(20)
+    assert spoken, "nothing was spoken"
+    assert threads == {"tts-offline"}, f"SAPI was touched from {threads}"
+    monkeypatch.setattr(tts, "_offline_q", None)
