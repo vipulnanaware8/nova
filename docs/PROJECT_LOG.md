@@ -32,7 +32,7 @@ key saved (no Anthropic key), instant commands on, **speech recognition = cloud 
 **Size (2026-10-10):** ~10,400 lines of application code (desktop Python 8,463 in 59 files, server 423,
 phone TS 999, Kotlin 292, config/tools 187), ~1,240 lines of tests, ~1,050 lines of docs.
 
-**Tests (2026-10-23):** `tools\check_all.py` all pass; desktop `322 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
+**Tests (2026-10-27):** `tools\check_all.py` all pass; desktop `326 passed` (`.venv\Scripts\python -m pytest tests`), server `12 passed`
 (`cd server; ..\.venv\Scripts\python -m pytest tests`), mobile `npx tsc --noEmit` + `npx expo lint` clean.
 
 ### Pending / next steps
