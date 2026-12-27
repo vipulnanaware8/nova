@@ -33,6 +33,7 @@ class ServerState:
     session: Any = None
     tools: list[Tool] = field(default_factory=list)
     stop: asyncio.Event | None = None
+    settled: asyncio.Event | None = None  # connected, or given up
 
 
 _loop: asyncio.AbstractEventLoop | None = None
@@ -105,18 +106,40 @@ def _unregister(st: ServerState) -> None:
 
 
 START_ATTEMPTS = 3
+START_TURN_S = 40.0  # a plug-in that takes longer (first download) no longer holds up the next one
+_turn: asyncio.Lock | None = None
 RETRY_DELAY_S = 3.0
 
 
 async def _run_server(st: ServerState) -> None:
-    """Start a server; if it fails before connecting (e.g. npx hiccup on a flaky connection while
-    several plug-ins start at once), try again a couple of times."""
-    st.stop = asyncio.Event()
-    for attempt in range(1, START_ATTEMPTS + 1):
-        connected = await _run_once(st, final=attempt == START_ATTEMPTS)
-        if connected or st.stop.is_set() or st.status.startswith("needs key"):
+    """Plug-ins start one after another: seven node/python programs starting together froze a PC with little free
+    memory."""
+    global _turn
+    st.stop, st.settled = asyncio.Event(), asyncio.Event()
+    if _turn is None:
+        _turn = asyncio.Lock()  # all servers run on the one "mcp" loop
+    async with _turn:
+        if st.stop.is_set():
             return
-        await asyncio.sleep(RETRY_DELAY_S)
+        running = asyncio.create_task(_keep_running(st))
+        try:
+            await asyncio.wait_for(st.settled.wait(), START_TURN_S)
+        except asyncio.TimeoutError:
+            pass
+    await running
+
+
+async def _keep_running(st: ServerState) -> None:
+    """Start a server; if it fails before connecting (e.g. npx hiccup on a flaky connection), try again a couple of
+    times."""
+    try:
+        for attempt in range(1, START_ATTEMPTS + 1):
+            connected = await _run_once(st, final=attempt == START_ATTEMPTS)
+            if connected or st.stop.is_set() or st.status.startswith("needs key"):
+                return
+            await asyncio.sleep(RETRY_DELAY_S)
+    finally:
+        st.settled.set()
 
 
 async def _run_once(st: ServerState, final: bool = True) -> bool:
@@ -162,6 +185,7 @@ async def _run_once(st: ServerState, final: bool = True) -> bool:
                 register_tools()
                 st.status = f"connected ({len(st.tools)} tools)"
                 connected = True
+                st.settled.set()
                 log.info("MCP %s connected with %d tools", st.name, len(st.tools))
                 await st.stop.wait()
     except Exception as e:

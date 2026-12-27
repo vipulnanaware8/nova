@@ -102,6 +102,17 @@ def hung_foreground() -> str | None:
         return "An app"
 
 
+# Closing these takes the desktop down or restarts the PC, so Nova never offers it
+WINDOWS_PARTS = {"dwm", "explorer", "csrss", "winlogon", "wininit", "services", "lsass", "smss", "svchost", "system",
+                 "sihost", "fontdrvhost"}
+
+
+def _committed(m) -> int:
+    """Memory a process has claimed, also what Windows moved to the disk: a leaking Wi-Fi driver process held 14 GB
+    but showed only 38 MB of it in use."""
+    return getattr(m, "private", 0) or m.rss
+
+
 def top_process(key: str) -> str:
     """The app using the most CPU ('cpu') or memory ('ram'), as 'name (x)'; an app's processes are added up."""
     totals: dict[str, float] = {}
@@ -114,7 +125,7 @@ def top_process(key: str) -> str:
         time.sleep(0.5)
     for p in psutil.process_iter(["name", "memory_info"]):
         try:
-            v = p.cpu_percent(None) if key == "cpu" else p.info["memory_info"].rss
+            v = p.cpu_percent(None) if key == "cpu" else _committed(p.info["memory_info"])
         except (psutil.Error, AttributeError):
             continue
         name = p.info["name"] or ""
@@ -329,6 +340,10 @@ class Guardian:
     def check_hung(self) -> None:
         name = hung_foreground()
         if name and name == self._hung:  # still not responding 10 s later
+            if name.lower().removesuffix(".exe") in WINDOWS_PARTS:
+                self.warn("hung", "Windows itself is responding slowly, often because memory is full. Closing a few "
+                                  "browser tabs or big apps helps.", key="hung:windows")
+                return
             self.warn("hung", f"{name} is not responding. Say \"close {name.removesuffix('.exe')}\" if you want "
                               f"me to end it.", key=f"hung:{name}")
         self._hung = name

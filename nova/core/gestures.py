@@ -20,6 +20,7 @@ from typing import Callable
 
 import numpy as np
 
+from nova.core import load
 from nova.config import MODELS_DIR, Settings
 
 log = logging.getLogger("nova.gestures")
@@ -30,8 +31,6 @@ FPS = 8
 IDLE_RELEASE_S = 3.0  # close the camera this long after watching stops being useful
 HOLD_FRAMES = 3  # a pose must be seen this many frames in a row
 COOLDOWN_S = 3.0  # long enough that a wave that starts as a held palm doesn't toggle the music twice
-METER_REFRESH_S = 5.0  # rebuild the list of audio sessions this often (apps start and stop)
-_audio = threading.local()  # the speaker meter belongs to the thread that made it
 
 # landmark indexes (MediaPipe hand): 0 wrist, thumb 1-4, index 5-8, middle 9-12, ring 13-16, pinky 17-20
 FINGERS = ((5, 6, 8), (9, 10, 12), (13, 14, 16), (17, 18, 20))  # (mcp, pip, tip)
@@ -214,20 +213,20 @@ class GestureWatcher:
     def _loop(self) -> None:
         while not self._stop.wait(0.5):
             try:
-                if self.settings.gestures and models_ready() and self.active():
+                if self.settings.gestures and not load.tight() and models_ready() and self.active():
                     self._watch()
             except Exception:
                 log.exception("gesture watcher failed")
                 self._stop.wait(30)
 
     def _watch(self) -> None:
-        import cv2
+        from nova.core.camera import Camera
 
         self.camera_busy(True)  # the camera guard may still be taking its picture: retry for a few seconds
         cap = None
         try:
             for _ in range(6):
-                cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+                cap = Camera()
                 if cap.isOpened():
                     break
                 cap.release()
@@ -263,50 +262,11 @@ class GestureWatcher:
             log.info("stopped watching for gestures")
 
 
-def _meters() -> list:
-    """Loudness meters of the other apps' audio sessions, rebuilt every METER_REFRESH_S.
-
-    The meters are kept instead of asking pycaw for every session on every check: that built a fresh pile of
-    COM objects a few times a second, and Python's garbage collector may free them on a different thread from
-    the one that made them. Freeing a COM object from the wrong apartment corrupts the process heap, which is
-    how Nova died twice (exit 0xC0000374 and 0xC0000409 inside ntdll).
-    """
-    if getattr(_audio, "meters", None) is not None and time.monotonic() - _audio.at < METER_REFRESH_S:
-        return _audio.meters
-    import os
-
-    import comtypes
-    from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
-
-    meters = []
-    try:
-        if not getattr(_audio, "com", False):
-            comtypes.CoInitialize()  # once: this thread keeps its COM apartment for its whole life
-            _audio.com = True
-        me = os.getpid()
-        for session in AudioUtilities.GetAllSessions():
-            try:  # Nova's own voice doesn't count as media
-                if session.Process is None or session.ProcessId == me or session.State != 1:
-                    continue
-                meters.append(session._ctl.QueryInterface(IAudioMeterInformation))
-            except Exception:
-                continue
-    except Exception as e:
-        log.info("audio sessions unavailable: %s", e)
-    _audio.meters, _audio.at = meters, time.monotonic()
-    return meters
-
-
 def media_playing() -> bool:
     """True when another app (Spotify, YouTube in a browser, VLC...) is playing sound right now."""
-    for meter in _meters():
-        try:
-            if meter.GetPeakValue() > 0.01:
-                return True
-        except Exception:  # that app closed: look the sessions up again next time
-            _audio.meters = None
-            return False
-    return False
+    from nova.core import camera
+
+    return camera.media_playing()
 
 
 def play_pause() -> None:

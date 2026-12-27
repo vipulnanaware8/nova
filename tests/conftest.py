@@ -8,8 +8,14 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
-def isolated_storage(tmp_path):
+def isolated_storage(tmp_path, monkeypatch):
     """Never touch the user's real %APPDATA%\\Nova database from tests."""
+    from nova import config
+
+    # Settings.load() saves after an upgrade: a test run once upgraded the owner's live settings.json this way
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    monkeypatch.setattr(config, "_current", None)
+    monkeypatch.setattr("nova.core.load.tight", lambda: False)  # results must not depend on this PC's free memory
     storage.set_path(tmp_path / "storage.db")
     yield
     storage.set_path(tmp_path / "unused.db")

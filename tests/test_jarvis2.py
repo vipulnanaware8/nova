@@ -30,7 +30,7 @@ def test_briefing_facts_skip_unlinked_accounts(monkeypatch):
 
     monkeypatch.setattr(google, "upcoming_google_events", lambda m: [])
     monkeypatch.setattr(microsoft, "upcoming_outlook_events",
-                        lambda m: [{"id": "m:1", "title": "Standup", "start": "2026-10-20T10:00:00+05:30"}])
+                        lambda m: [{"id": "m:1", "title": "Standup", "start": dt.datetime(2026, 10, 20, 10).astimezone().isoformat()}])
     monkeypatch.setattr(proactive, "important_mail", lambda: {})
     monkeypatch.setattr(live, "get_weather", lambda p, d: SimpleNamespace(text="Weather in Pune: 30°C\n(source: x)"))
     monkeypatch.setattr(live, "get_news", lambda t: SimpleNamespace(text="Headlines:\n1. Big news - Paper (Mon)"))
@@ -276,34 +276,31 @@ def test_usb_devices_come_from_the_registry_not_wmi():
 
 
 def test_audio_session_meters_are_reused(monkeypatch):
-    # the same COM-on-the-wrong-thread risk: the meters are built once every few seconds, not per check
-    from nova.core import gestures
+    # the meters are built once every few seconds, not per check, and only in the helper process: COM objects freed on
+    # the wrong thread corrupted Nova's memory
+    from nova.core import camera_worker as w
 
-    src = (Path(__file__).parents[1] / "nova" / "core" / "gestures.py").read_text(encoding="utf-8")
-    assert "comtypes.CoInitialize()" in src and src.count("CoInitialize") == 1  # once per thread, never per call
+    assert "pycaw" not in (Path(__file__).parents[1] / "nova" / "core" / "gestures.py").read_text(encoding="utf-8")
 
     class FakeMeter:
         def __init__(self, peak):
-            self.peak, self.reads = peak, 0
+            self.peak = peak
 
         def GetPeakValue(self):
-            self.reads += 1
+            if self.peak is None:
+                raise OSError("that app closed")
             return self.peak
 
-    loud, quiet = FakeMeter(0.4), FakeMeter(0.0)
-    gestures._audio.meters, gestures._audio.at = [quiet, loud], time.monotonic()
-    assert gestures.media_playing() is True
-    assert gestures.media_playing() is True
-    assert gestures._audio.meters == [quiet, loud]  # reused, nothing rebuilt
-    gestures._audio.meters = [quiet]
-    assert gestures.media_playing() is False
-
-    class Gone(FakeMeter):
-        def GetPeakValue(self):
-            raise OSError("that app closed")
-
-    gestures._audio.meters = [Gone(0)]
-    assert gestures.media_playing() is False and gestures._audio.meters is None  # rebuilt next time
+    built = []
+    sessions = [FakeMeter(0.0), FakeMeter(0.4)]
+    monkeypatch.setattr(w, "_meters", None)
+    monkeypatch.setattr(w, "_build_meters", lambda pid: built.append(pid) or list(sessions))
+    assert w.media_playing(7) and w.media_playing(7)
+    assert built == [7]  # reused, nothing rebuilt
+    monkeypatch.setattr(w, "_meters", [FakeMeter(0.0)])
+    assert not w.media_playing(7)
+    monkeypatch.setattr(w, "_meters", [FakeMeter(None)])
+    assert not w.media_playing(7) and w._meters is None  # rebuilt next time
 
 
 def test_offline_voice_speaks_on_one_owned_thread(monkeypatch):

@@ -35,6 +35,7 @@ RECOGNIZER = MODELS_DIR / "face_recognition_sface_2021dec.onnx"
 PROFILE = "face_owner"
 MATCH = 0.40  # SFace cosine similarity: same person usually 0.5-0.8, others below 0.3 (OpenCV says 0.363)
 BIG_FACE = 0.12  # face width / frame width: someone sitting at the PC, not walking past
+ACTIVE_S = 20  # keyboard or mouse used this recently = somebody is at the PC
 EVERY_S, EVERY_LOCKED_S = 4.0, 8.0
 WELCOME_AFTER_S = 5 * 60  # greet only after a real absence
 INTRUDER_HITS = 2  # stranger seen this many checks in a row
@@ -126,9 +127,9 @@ class Faces:
 
 def grab_frame(warmup: int = 4):
     """One webcam picture, or None when there's no camera or another app is using it."""
-    import cv2
+    from nova.core.camera import Camera
 
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = Camera()
     try:
         if not cap.isOpened():
             return None
@@ -144,11 +145,12 @@ def grab_frame(warmup: int = 4):
 
 def enroll(progress: Callable[[str], None] | None = None, seconds: float = 8.0) -> int:
     """Learn the owner's face: look at the camera for a few seconds. Returns how many samples were kept."""
-    import cv2
+    from nova.core.camera import Camera
 
     faces = Faces()
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = Camera()
     if not cap.isOpened():
+        cap.release()
         raise RuntimeError("The camera isn't available (is another app using it?)")
     feats, end = [], time.monotonic() + seconds
     try:
@@ -157,6 +159,7 @@ def enroll(progress: Callable[[str], None] | None = None, seconds: float = 8.0) 
         while time.monotonic() < end and len(feats) < 15:
             ok, frame = cap.read()
             if not ok:
+                time.sleep(0.05)
                 continue
             found = faces.detect(frame)
             if len(found) == 1 and found[0][-1] >= 0.9:
@@ -274,6 +277,12 @@ def observe(p: Presence, faces: list[dict] | None, *, idle: float, locked: bool,
     return actions
 
 
+def needs_camera(p: Presence, *, idle: float, locked: bool, has_profile: bool) -> bool:
+    """Opening the webcam every few seconds is hard on the PC. While the keyboard or mouse is in use the owner is
+    plainly here, unless a face profile lets the guard check who it is."""
+    return has_profile or locked or p.curtained or not p.present or idle >= ACTIVE_S
+
+
 class Sentry:
     def __init__(self, settings: Settings, announce: Callable[[str, bool], None],
                  send_photo: Callable[[str, str], bool] | None = None, greet: Callable[[], str] | None = None,
@@ -331,10 +340,14 @@ class Sentry:
                     return
                 if self._faces is None:
                     self._faces = Faces()
+                idle = idle_seconds()
+                if not needs_camera(self.state, idle=idle, locked=locked, has_profile=bool(self._faces.owner)):
+                    self.state.last_seen = time.monotonic()
+                    continue
                 frame = grab_frame()
                 faces = self._faces.look(frame) if frame is not None else None
                 curtain_on = self.settings.camera_presence and self.settings.camera_curtain and self.curtain is not None
-                actions = observe(self.state, faces, idle=idle_seconds(), locked=locked,
+                actions = observe(self.state, faces, idle=idle, locked=locked,
                                   # the curtain is itself a full-screen window; don't mistake it for a film
                                   fullscreen=fullscreen_app() and not self.state.curtained,
                                   has_profile=bool(self._faces.owner),

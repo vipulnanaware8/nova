@@ -131,6 +131,10 @@ def _matching_processes(name: str) -> list[psutil.Process]:
     confirm=lambda a: f"Close {a['name']}? Unsaved work may be lost.",
 )
 def close_app(name: str) -> ToolResult:
+    from nova.core.guardian import WINDOWS_PARTS
+
+    if name.strip().lower().removesuffix(".exe") in WINDOWS_PARTS:
+        return ToolResult(f"{name} is part of Windows. Closing it could take the desktop down, so I won't.", ok=False)
     procs = _matching_processes(name)
     if not procs:
         return ToolResult(f"{name} is not running.", ok=False)
