@@ -390,7 +390,7 @@ export function HomeScreen({ session, onSignOut, prefs, onPrefs }: {
         }
         ListFooterComponent={waiting ? (
           <FadeIn><Text style={[styles.systemText, { color: p.muted }]}>Nova is working on it…</Text></FadeIn>
-        ) : null}
+        ) : undefined}
       />
 
       <GlassCard style={[styles.inputBar, { marginBottom: insets.bottom + 10 }]} radius={28} strong>

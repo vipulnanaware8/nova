@@ -406,7 +406,7 @@ export function Assistant({ profile, prefs, onPrefs, onProfile, onOpenPc }: {
               <ThinkingDots />
             </View>
           </FadeIn>
-        ) : null}
+        ) : undefined}
         renderItem={({ item }) =>
           item.who === 'system' ? (
             <Text style={[styles.systemText, { color: p.muted }]}>{item.text}</Text>

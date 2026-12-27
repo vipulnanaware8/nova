@@ -1,6 +1,6 @@
 """Build the phone APK on this PC (used when Expo's free cloud builds are used up).
 
-Needs: D:\\AndroidBuild\\ (JDK 17 + Android SDK 36, build-tools 36.0.0, NDK 27.1, CMake 3.22.1) and
+Needs: D:\\AndroidBuild\\ (JDK 17 + Android SDK 37, build-tools 37.0.0, NDK 27.1, CMake 3.22.1) and
 `npx expo prebuild -p android` done in mobile/ (android/ is git-ignored; its release build reads the signing key
 from the environment). The keystore passwords are read from mobile/credentials.json and passed only to Gradle.
 Usage: .venv\\Scripts\\python tools\\build_phone_local.py [assembleRelease]
