@@ -18,6 +18,7 @@ DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 EDGE_SAMPLE_RATE = 24000
 SAPI_ASYNC = 1   # ISpVoice::Speak flags: don't block the caller
 SAPI_PURGE = 2   # throw away anything still queued
+_device_lock = threading.Lock()  # PortAudio can't open or close two streams at the same moment
 
 
 def split_for_speech(text: str, min_len: int = 60) -> list[str]:
@@ -93,8 +94,8 @@ class TextToSpeech:
             self.speaking = False
 
     def stop(self) -> None:
+        """Ask for silence. Safe from any thread: only the speaking thread touches the sound stream - see _play."""
         self._stop.set()
-        sd.stop()
 
     async def _edge_synthesize(self, text: str, voice: str) -> np.ndarray:
         import edge_tts
@@ -120,19 +121,43 @@ class TextToSpeech:
         return np.frombuffer(decoded.samples, dtype=np.int16)
 
     def _play(self, pcm: np.ndarray, rate: int) -> None:
-        sd.play(pcm, rate)
-        duration = len(pcm) / rate
-        # Poll so stop() can interrupt playback
-        waited = 0.0
-        window = int(rate * 0.05)
-        while waited < duration + 0.05 and not self._stop.is_set():
-            # Loudness of what's playing right now, for the orb's voice waveform
-            seg = pcm[int(waited * rate):int(waited * rate) + window].astype(np.float32) / 32768.0
-            self.level = min(1.0, float(np.sqrt(np.mean(seg * seg))) * 5) if seg.size else 0.0
-            sd.sleep(50)
-            waited += 0.05
-        self.level = 0.0
-        sd.stop()
+        """Play on a stream that only this thread opens, stops and closes.
+
+        sd.play()/sd.stop() share one hidden stream. The window called sd.stop() to interrupt Nova while this
+        thread was stopping the same stream, so Windows was handed freed memory and Nova crashed (0xC0000005).
+        """
+        if not len(pcm):
+            return
+        pos = 0
+
+        def fill(out, frames, _time, _status) -> None:
+            nonlocal pos
+            chunk = pcm[pos:pos + frames]
+            out[:len(chunk), 0] = chunk
+            out[len(chunk):] = 0
+            pos += frames
+
+        with _device_lock:
+            stream = sd.OutputStream(samplerate=rate, channels=1, dtype="int16", callback=fill)
+        try:
+            stream.start()
+            duration = len(pcm) / rate
+            waited = 0.0
+            window = int(rate * 0.05)
+            while waited < duration + 0.05 and not self._stop.is_set():
+                # Loudness of what's playing right now, for the orb's voice waveform
+                seg = pcm[int(waited * rate):int(waited * rate) + window].astype(np.float32) / 32768.0
+                self.level = min(1.0, float(np.sqrt(np.mean(seg * seg))) * 5) if seg.size else 0.0
+                self._stop.wait(0.05)
+                waited += 0.05
+        finally:
+            self.level = 0.0
+            with _device_lock:
+                if self._stop.is_set():
+                    stream.abort()  # interrupted: silence now, don't play what is still queued
+                else:
+                    stream.stop()
+                stream.close()
 
     def _speak_offline(self, text: str) -> None:
         """Windows' own voice, used when Edge can't be reached. Spoken on one dedicated thread - see below."""

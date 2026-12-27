@@ -155,3 +155,52 @@ def test_stopping_speech_does_not_start_the_offline_voice(monkeypatch):
     monkeypatch.setattr(t, "_play", lambda *a: None, raising=False)
     t.speak("Hello there.")
     assert offline == []
+
+
+def test_only_the_speaking_thread_touches_the_sound_stream(monkeypatch):
+    """Interrupting Nova from the window used to stop the stream the speaking thread was closing:
+    Windows was handed freed memory and Nova crashed (2026-12-27, 0xC0000005 in waveOutReset)."""
+    import threading
+    import time
+
+    import numpy as np
+
+    from nova.voice import tts as tts_mod
+
+    calls, playing = [], threading.Event()
+
+    class Stream:
+        def __init__(self, **kw):
+            self._note("open")
+
+        def _note(self, what):
+            calls.append((what, threading.current_thread().name))
+
+        def start(self):
+            self._note("start")
+            playing.set()
+
+        def stop(self):
+            self._note("stop")
+
+        def abort(self):
+            self._note("abort")
+
+        def close(self):
+            self._note("close")
+
+    def shared(*a, **k):
+        raise AssertionError("sd.play/sd.stop share one stream between threads")
+
+    monkeypatch.setattr(tts_mod.sd, "OutputStream", Stream)
+    monkeypatch.setattr(tts_mod.sd, "play", shared)
+    monkeypatch.setattr(tts_mod.sd, "stop", shared)
+    t = tts_mod.TextToSpeech({"en": "x"})
+    speaker = threading.Thread(target=t._play, args=(np.zeros(24000 * 5, np.int16), 24000), name="speaker")
+    speaker.start()
+    assert playing.wait(5)
+    began = time.monotonic()
+    t.stop()
+    speaker.join(5)
+    assert not speaker.is_alive() and time.monotonic() - began < 2
+    assert calls == [(c, "speaker") for c in ("open", "start", "abort", "close")]

@@ -39,8 +39,8 @@ phone TS 999, Kotlin 292, config/tools 187), ~1,240 lines of tests, ~1,050 lines
 U. **Upgraded and installed on `E:\nova` (Session 9, branch `upgrade/2026-12`, committed and pushed 2026-12-27; D: copy untouched).** Left: owner
    tries the new look, double clap and webcam live; PC look on website + phone; new features (owner picks); merge the
    branch into `main`.
-C. **Nova crashed once on 2026-12-27 at 10:07:58** (0xC0000005 in ntdll.dll, main process, 18 s after a voice command was
-   transcribed; the supervisor restarted it). Cause not found: there is no Python stack trace of native crashes.
+C. **Merge `upgrade/2026-12` into `main` only after Nova has run for a few days without a crash** (owner, 2026-12-27).
+   The crash of 10:07 that day is explained and fixed (Session 9, last entry).
 A. **Firebase App Check is now enforced** (calls without a token → 401), but the website sends no token → website AI
    probably fails. Fix: reCAPTCHA App Check in the website, or turn enforcement off in the Firebase console.
 B. Next phone APK (Expo 58): needs Android platform 37 + build-tools 37 in `D:\AndroidBuild`; not built yet.
@@ -1129,3 +1129,14 @@ under `mobile/` or `web/` mentions curtain / sentry / intruder / face login; it 
 - check_all after the merge: desktop 425 passed, 1 skipped, server 12, phone typecheck + lint clean. Two FAILs left: the website
   isn't deployed (waiting for the owner) and the 10:08 crash (pending item C).
 - Committed in groups (no co-author trailer, owner's rule) and pushed with the 15 older commits.
+
+### 2026-12-27 — The 10:07 crash found and fixed (owner: "find the crash cause first")
+- Windows keeps full crash dumps in `%LOCALAPPDATA%\CrashDumps` (`pythonw.exe.<pid>.dmp`); no debugger needed, the Python
+  package `minidump`/`pefile` plus a small script reads the stacks. **Look there first after any native crash.**
+- Dump: the window (Qt) thread died in `Pa_StopStream` → `waveOutReset`, 11 s after Nova began a reply. `TextToSpeech.stop()`
+  called `sd.stop()` from the thread that interrupts while the speaking thread stopped and closed the same hidden stream
+  → freed memory. This code is as old as the project, so it may also explain some older crashes (not proven: no dumps of them).
+- Reproduced with silent audio: a bare play/stop race crashed 3 of 3 runs, the old class 1 of 2.
+- Fix (`voice/tts.py`): each sentence has its own stream that only the speaking thread opens and closes; `stop()` only sets a
+  flag (silence follows within ~50 ms). New class: 3 of 3 runs, about 1,000 interrupted replies, no crash. Regression test in
+  `test_stability.py`.
