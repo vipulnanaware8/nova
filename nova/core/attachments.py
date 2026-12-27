@@ -210,9 +210,7 @@ def describe_with_gemini(att: Attachment) -> str | None:
     key = aikeys.get_key("gemini")
     if not key:
         return None
-    from google import genai
-    from google.genai import types
-
+    from nova.core import gemini_client
     from nova.config import current
 
     ask = {"image": "Describe this image in detail, including any text in it (copy text exactly).",
@@ -220,7 +218,7 @@ def describe_with_gemini(att: Attachment) -> str | None:
            "video": "Describe this video in detail: what happens, scene by scene, and transcribe any speech.",
            "pdf": "Give the full text of this PDF and describe any images or charts in it."}[att.kind]
     try:
-        client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=180_000))  # videos take a while
+        client = gemini_client.client(key, 180_000)  # videos take a while
         part = gemini_part(att, client)
         r = client.models.generate_content(model=current().gemini_model, contents=[part, ask])
         return (r.text or "").strip() or None

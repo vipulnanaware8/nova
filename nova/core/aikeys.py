@@ -41,36 +41,36 @@ SPECS: dict[str, Spec] = {s.id: s for s in [
          ("AIza", "AQ."), site="aistudio.google.com"),
     Spec("openai", "OpenAI (ChatGPT)", "openai", "https://api.openai.com/v1",
          ("sk-proj-", "sk-svcacct-", "sk-admin-"),
-         ("gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini", "gpt-5", "gpt-4.1", "gpt-4o"), "platform.openai.com",
+         ("gpt-6-luna", "gpt-5.6-luna", "gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini", "gpt-5", "gpt-4.1", "gpt-4o"), "platform.openai.com",
          vision=True),
     Spec("openrouter", "OpenRouter", "openai", "https://openrouter.ai/api/v1", ("sk-or-",),
-         ("openai/gpt-4.1-mini", "google/gemini-2.5-flash", "meta-llama/llama-3.3-70b-instruct:free",
-          "meta-llama/llama-3.3-70b-instruct"), "openrouter.ai",
+         ("openai/gpt-6-luna", "deepseek/deepseek-v4.1-flash", "google/gemini-3.5-flash-lite",
+          "nvidia/nemotron-3.5-super-vl:free"), "openrouter.ai",
          check_url="https://openrouter.ai/api/v1/key", vision=True),
     Spec("nvidia", "NVIDIA", "openai", "https://integrate.api.nvidia.com/v1", ("nvapi-",),
          # measured with the owner's free key (2026-10-18): Super VL 4-5 s + tools + vision; Lightning 7-11 s;
          # GLM-5.3-flash 65 s, GPT-OSS-20B 18-77 s; GLM-5.3 / DeepSeek V4.1 timed out; Kimi K2.6 404 on free keys
          ("nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash",
-          "openai/gpt-oss-20b"),
+          "qwen/qwen4-35b-a3b"),
          "build.nvidia.com"),
     Spec("groq", "Groq", "openai", "https://api.groq.com/openai/v1", ("gsk_",),
-         ("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "moonshotai/kimi-k2-instruct",
-          "llama-3.1-8b-instant"), "console.groq.com"),
+         ("openai/gpt-oss-120b", "qwen/qwen3.6-27b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"), "console.groq.com"),
     Spec("xai", "xAI Grok", "openai", "https://api.x.ai/v1", ("xai-",),
-         ("grok-4-fast", "grok-3-mini", "grok-4", "grok-3"), "console.x.ai", vision=True),
+         ("grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3"), "console.x.ai", vision=True),
     Spec("perplexity", "Perplexity", "openai", "https://api.perplexity.ai", ("pplx-",),
          ("sonar", "sonar-pro"), "perplexity.ai", tools=False),
     Spec("cerebras", "Cerebras", "openai", "https://api.cerebras.ai/v1", ("csk-",),
-         ("llama-3.3-70b", "gpt-oss-120b", "qwen-3-32b", "llama3.1-8b"), "cloud.cerebras.ai"),
+         ("gpt-oss-120b", "qwen-3.8-27b", "inkling-2-small"), "cloud.cerebras.ai"),
     Spec("huggingface", "Hugging Face", "openai", "https://router.huggingface.co/v1", ("hf_",),
-         ("meta-llama/Llama-3.3-70B-Instruct", "Qwen/Qwen2.5-72B-Instruct"), "huggingface.co"),
+         ("deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen4-35B-A3B", "openai/gpt-oss-120b",
+          "meta-llama/Llama-3.3-70B-Instruct"), "huggingface.co"),
     Spec("fireworks", "Fireworks AI", "openai", "https://api.fireworks.ai/inference/v1", ("fw_",),
          ("accounts/fireworks/models/llama-v3p3-70b-instruct", "accounts/fireworks/models/qwen3-235b-a22b"),
          "fireworks.ai"),
     Spec("together", "Together AI", "openai", "https://api.together.xyz/v1", ("tgp_v1_",),
          ("meta-llama/Llama-3.3-70B-Instruct-Turbo", "Qwen/Qwen2.5-72B-Instruct-Turbo"), "together.ai"),
     Spec("deepseek", "DeepSeek", "openai", "https://api.deepseek.com/v1", (),
-         ("deepseek-chat",), "platform.deepseek.com"),
+         ("deepseek-flash", "deepseek-v4-flash", "deepseek-chat"), "platform.deepseek.com"),
     Spec("mistral", "Mistral", "openai", "https://api.mistral.ai/v1", (),
          ("mistral-small-latest", "mistral-medium-latest", "mistral-large-latest"), "console.mistral.ai"),
 ]}
@@ -120,7 +120,7 @@ def _list_models(spec: Spec, key: str, timeout: float = 12) -> list[str] | None:
             r = requests.get(spec.base_url + "/models", params={"key": key, "pageSize": 200}, timeout=timeout)
         elif spec.kind == "claude":
             r = requests.get(spec.base_url + "/models", timeout=timeout,
-                             headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+                             headers={"x-api-key": key, "anthropic-version": "2026-10-21"})
         else:
             headers = {"Authorization": f"Bearer {key}"}
             if spec.check_url:

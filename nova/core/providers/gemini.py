@@ -5,11 +5,9 @@ from __future__ import annotations
 import logging
 import time
 
-import httpx
-
-from google import genai
 from google.genai import errors, types
 
+from nova.core import gemini_client
 from nova.core.providers.base import Provider, ProviderError, Step, ToolCall
 from nova.core.tools import Tool, ToolResult
 
@@ -34,7 +32,7 @@ class GeminiProvider(Provider):
     def __init__(self, settings, api_key: str, check_cancel):
         self.settings = settings
         # Without a timeout a stalled reply (seen on the hotspot) hangs Nova forever; ms, must stay >= 10 s
-        self.client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS))
+        self.client = gemini_client.client(api_key, REQUEST_TIMEOUT_MS)
         self.check_cancel = check_cancel
         self.contents: list[types.Content] = []
 
@@ -125,11 +123,10 @@ class GeminiProvider(Provider):
             except errors.ServerError as e:
                 last = e  # 500/503: Google is busy - retry
                 log.info("Gemini %s busy (%s); retrying", model, e.code)
-            except httpx.TimeoutException as e:
+            except gemini_client.TIMEOUTS as e:
                 last = e  # Google stalled: treat like "busy" and try again / the next model
                 log.info("Gemini %s timed out; retrying", model)
-            except (OSError, ConnectionError, httpx.TransportError) as e:
-                # httpx network errors (dropped Wi-Fi mid-reply) aren't OSError subclasses
+            except gemini_client.NETWORK_ERRORS as e:
                 raise ProviderError("connection", str(e)) from e
         raise ProviderError("overloaded", "Gemini's servers are busy right now") from last
 

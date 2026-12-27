@@ -15,8 +15,8 @@ from nova.core.tools import Tool, ToolResult
 COMPUTER_TOOLSET = {"type": "computer_toolset_20260801"}
 
 SERVER_TOOLS = [
-    {"type": "web_search_20260209", "name": "web_search"},
-    {"type": "web_fetch_20260209", "name": "web_fetch"},
+    {"type": "web_search_20260318", "name": "web_search"},
+    {"type": "web_fetch_20260318", "name": "web_fetch"},
 ]
 
 
@@ -86,17 +86,26 @@ class ClaudeProvider(Provider):
         return Step(text=text, tool_calls=calls if message.stop_reason == "tool_use" else [])
 
     def _request(self, system: str, tools: list[dict[str, Any]]):
+        model = self.model_override or self.settings.model
+        # The persona, permissions and linked accounts can change the system prompt or tools mid-conversation.
+        # Without "drop_block" the API then rejects the earlier thinking blocks with a 400.
+        betas = ["thinking-binding-controls-2026-08-01"]
+        extra: dict[str, Any] = {}
+        if not model.startswith("claude-haiku"):  # Haiku has no server-side fallback
+            # Re-run on a fallback model if a safety classifier declines a harmless request
+            betas.append("server-side-fallback-2026-07-01")
+            extra["fallbacks"] = "default"
         with self.client.beta.messages.stream(
-            model=self.model_override or self.settings.model,
-            max_tokens=16000,
+            model=model,
+            max_tokens=64000,  # thinking counts towards this
+            thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             system=system,
             tools=tools,
             messages=self.messages,
             output_config={"effort": self.settings.effort},
             cache_control={"type": "ephemeral"},
-            # Re-run on a fallback model if a safety classifier declines a harmless request
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
+            betas=betas,
+            **extra,
         ) as stream:
             for _event in stream:
                 self.check_cancel()
@@ -105,7 +114,7 @@ class ClaudeProvider(Provider):
 
         u = getattr(message, "usage", None)
         if u is not None:
-            usage.record(getattr(message, "model", None) or self.model_override or self.settings.model,
+            usage.record(getattr(message, "model", None) or model,
                          getattr(u, "input_tokens", 0) or 0, getattr(u, "output_tokens", 0) or 0, self.settings)
         return message
 

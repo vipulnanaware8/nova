@@ -19,7 +19,7 @@ import sounddevice as sd
 
 log = logging.getLogger("nova.live")
 
-MODELS = ["gemini-2.5-flash-native-audio-latest", "gemini-3.1-flash-live-preview"]
+MODELS = ["gemini-2.5-flash-native-audio-latest", "gemini-3.1-flash-live-preview", "gemini-live-1"]
 IN_RATE, OUT_RATE = 16000, 24000
 BLOCK = 1600  # 100 ms of microphone audio per message
 # Agents whose tools the live model may use (the full list of ~120 tools makes live answers slow and confused)
@@ -85,10 +85,11 @@ class LiveConversation:
 
     # -------------------------------------------------------------- session
     async def _main(self) -> None:
-        from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=self.api_key)
+        from nova.core import gemini_client
+
+        client = gemini_client.client(self.api_key)
         config = types.LiveConnectConfig(
             response_modalities=["AUDIO"],
             system_instruction=SYSTEM.format(name=self.name),

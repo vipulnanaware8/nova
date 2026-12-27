@@ -18,7 +18,7 @@ import uuid
 from typing import Callable
 
 import requests
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidStatus
 from websockets.sync.client import connect
 
 from nova import secrets
@@ -268,6 +268,7 @@ class SyncClient:
 
     def _loop(self) -> None:
         delay = 2.0
+        wrong_server = False  # already logged
         while self._running:
             token = secrets.get(secrets.SYNC_TOKEN)
             device = self.settings.sync_device_id
@@ -281,11 +282,17 @@ class SyncClient:
                              ping_interval=25, max_size=16 * 1024 * 1024) as ws:  # room for voice clips
                     self._ws = ws
                     delay = 2.0
+                    wrong_server = False
                     self.on_status("connected")
                     for raw in ws:
                         self._handle(json.loads(raw))
             except InvalidStatus as e:
                 self.on_status(f"rejected ({e.response.status_code})")
+            except InvalidMessage:
+                self.on_status("offline")
+                if not wrong_server:
+                    log.warning("%s isn't answering as a Nova sync server (is another program using its port?)", base)
+                    wrong_server = True
             except (OSError, ConnectionClosed, TimeoutError) as e:
                 self.on_status("offline")
                 log.info("sync connection lost: %s", e)

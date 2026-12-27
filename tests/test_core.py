@@ -96,7 +96,7 @@ def test_request_shape(make_assistant):
     a = make_assistant([msg("end_turn", text_block("hi"))])
     a.handle("hello", "typed")
     req = a.provider.client.requests[0]
-    assert req["model"] == "claude-opus-5-5"
+    assert req["model"] == "claude-opus-5-6"
     assert req["fallbacks"] == "default"
     assert "server-side-fallback-2026-07-01" in req["betas"]
     names = [t.get("name") for t in req["tools"]]
@@ -105,6 +105,29 @@ def test_request_shape(make_assistant):
     # tool order must be stable across requests for prompt caching
     custom = [n for n in names if n and n not in ("web_search", "web_fetch")]
     assert custom == sorted(custom)
+
+
+def test_prompt_change_mid_conversation_is_allowed(make_assistant):
+    """Opus 5.6 rejects old thinking blocks after a system/tools change unless drop_block is set."""
+    s = Settings()
+    a = make_assistant([msg("end_turn", text_block("one")), msg("end_turn", text_block("two"))], settings=s)
+    a.handle("hello", "typed")
+    s.persona = "butler"
+    a.handle("hello again", "typed")
+    first, second = a.provider.client.requests
+    assert first["system"] != second["system"] and len(second["messages"]) == 3
+    for req in (first, second):
+        assert req["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
+        assert "thinking-binding-controls-2026-08-01" in req["betas"]
+
+
+def test_haiku_gets_no_fallbacks(make_assistant):
+    s = Settings()
+    s.model = s.claude_fast_model
+    a = make_assistant([msg("end_turn", text_block("hi"))], settings=s)
+    a.handle("hello", "typed")
+    req = a.provider.client.requests[0]
+    assert "fallbacks" not in req and "server-side-fallback-2026-07-01" not in req["betas"]
 
 
 def test_ask_tool_declined(make_assistant):

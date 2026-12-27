@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 import numpy as np
 
+from nova.core import load as pc
+
 log = logging.getLogger("nova.stt")
+
+SIZES = ("medium", "small", "base", "tiny")  # biggest first
+NEEDS_GB = {"medium": 3.0, "small": 1.5, "base": 0.8}  # free memory wanted before loading one
+UNLOAD_AFTER_S = 600
 
 SUPPORTED = {"en", "hi", "mr"}
 # Whisper often mislabels short Hindi/Marathi clips as these close languages
@@ -40,23 +47,64 @@ class SpeechToText:
         self.model_size = model_size
         self.language = language or None
         self._model = None
+        self._used = 0.0
+        self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
         self._run_lock = threading.Lock()  # one transcription at a time keeps memory use flat
 
     def load(self) -> None:
         with self._lock:
+            self._used = time.monotonic()
             if self._model is None:
-                from faster_whisper import WhisperModel
+                self._model = self._open()
+                self._watch()
 
-                log.info("Loading whisper model '%s' (first run downloads it)", self.model_size)
-                self._model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+    def _open(self):
+        """The chosen model, or a smaller one that is already on this PC when memory is short."""
+        from faster_whisper import WhisperModel
+
+        def local(size: str):
+            return WhisperModel(size, device="cpu", compute_type="int8", local_files_only=True)
+
+        free = pc.free_gb()
+        if free < NEEDS_GB.get(self.model_size, 0):
+            for size in SIZES[SIZES.index(self.model_size) + 1:]:
+                if free < NEEDS_GB.get(size, 0):
+                    continue
+                try:
+                    model = local(size)
+                except Exception:
+                    continue  # not downloaded
+                log.info("only %.1f GB free: using whisper '%s' instead of '%s'", free, size, self.model_size)
+                return model
+        log.info("Loading whisper model '%s'", self.model_size)
+        try:
+            return local(self.model_size)  # no internet check at every start
+        except Exception:
+            log.info("downloading whisper model '%s'", self.model_size)
+            return WhisperModel(self.model_size, device="cpu", compute_type="int8")
+
+    def _watch(self) -> None:
+        self._timer = threading.Timer(UNLOAD_AFTER_S, self.release_if_unused)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def release_if_unused(self) -> None:
+        """Give the memory back when the PC needs it and nobody has spoken for a while."""
+        with self._run_lock, self._lock:
+            if self._model is None:
+                return
+            if pc.tight() and time.monotonic() - self._used >= UNLOAD_AFTER_S - 1:
+                self._model = None
+                log.info("whisper unloaded: memory is nearly full")
+            else:
+                self._watch()
 
     def transcribe(self, audio: np.ndarray, hint: str = "Hey Nova",
                    allowed: set[str] | None = None) -> tuple[str, str]:
         """audio: float32 mono 16 kHz. Returns (text, language).
         `allowed` limits detection to these languages (e.g. the interpreter's pair)."""
         allowed = allowed or SUPPORTED
-        self.load()
         # Single pass: let Whisper detect the language while transcribing; only re-run
         # when it picks a language Nova doesn't support.
         text, detected, probs = self._run(audio, self.language, hint)
@@ -71,6 +119,7 @@ class SpeechToText:
 
     def _run(self, audio: np.ndarray, language: str | None, hint: str):
         with self._run_lock:
+            self.load()  # inside the lock: release_if_unused can't take the model away in between
             return self._run_locked(audio, language, hint)
 
     def _run_locked(self, audio: np.ndarray, language: str | None, hint: str):
@@ -117,12 +166,10 @@ class CloudSpeechToText:
     for Hindi, Marathi and Hinglish."""
 
     def __init__(self, api_key: str, model: str, timeout_s: float = 12.0):  # Google rejects < 10 s
-        from google import genai
-        from google.genai import types
+        from nova.core import gemini_client
 
         self.model = model
-        self.client = genai.Client(api_key=api_key,
-                                   http_options=types.HttpOptions(timeout=int(timeout_s * 1000)))
+        self.client = gemini_client.client(api_key, int(timeout_s * 1000))
 
     def transcribe(self, audio: np.ndarray, hint: str = "", allowed: set[str] | None = None) -> tuple[str, str]:
         from google.genai import types
@@ -174,7 +221,7 @@ class HybridSpeechToText:
 
     def load(self) -> None:
         """Preload only what will be used, so memory stays free when the cloud path works."""
-        if self._cloud_engine() is None:
+        if self._cloud_engine() is None and not pc.tight():
             self.local.load()
 
     def transcribe(self, audio: np.ndarray, hint: str = "Hey Nova",

@@ -57,10 +57,11 @@ def _claude(text: str, src: str, tgt: str, settings) -> str:
 
 
 def _gemini(text: str, src: str, tgt: str, settings) -> str:
-    from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=secrets.get_gemini_key(), http_options=types.HttpOptions(timeout=20_000))
+    from nova.core import gemini_client
+
+    client = gemini_client.client(secrets.get_gemini_key(), 20_000)
     r = client.models.generate_content(
         model=settings.gemini_model, contents=text,
         config=types.GenerateContentConfig(system_instruction=_prompt(src, tgt)),

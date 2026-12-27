@@ -291,19 +291,21 @@ def test_tool_reports_file_and_assistant_emits_it(tmp_path, monkeypatch, pics):
 
 def test_gemini_stall_retries_instead_of_hanging(monkeypatch):
     """Regression: Gemini's client had no timeout, so a stalled reply hung Nova forever."""
-    import httpx
+    import httpx2
 
     from nova.core.providers import gemini
 
     p = gemini.GeminiProvider(Settings(), "AIza-test", lambda: None)
     assert p.client._api_client._http_options.timeout == gemini.REQUEST_TIMEOUT_MS
+    # google-genai 3 defaults to v1, which has no "-latest" models and no live voice
+    assert p.client._api_client._http_options.api_version == "v1beta"
     monkeypatch.setattr(gemini.time, "sleep", lambda s: None)
     calls = []
 
     def fake(model, contents, config):
         calls.append(model)
         if len(calls) == 1:
-            raise httpx.ReadTimeout("stalled")
+            raise httpx2.ReadTimeout("stalled")
         return type("R", (), {"usage_metadata": None})()
 
     monkeypatch.setattr(p.client.models, "generate_content", fake)

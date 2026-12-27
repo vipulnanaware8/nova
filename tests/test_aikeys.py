@@ -340,3 +340,19 @@ def test_nvidia_uses_current_nim_models_and_routes_hard_jobs(monkeypatch):
     assert usage.pick_model(s, "nvidia", "research the best phones and make a report") == \
         "nvidia/nemotron-3.5-super-vl-120b-a12b"
     assert usage.pick_model(s, "nvidia", "what time is it") is None  # everyday: the key's fast default model
+
+
+def test_retired_model_names_are_not_first_choice():
+    # Groq shut down llama-3.3-70b-versatile (Aug 2026) and DeepSeek deepseek-chat (Jul 2026)
+    first = {pid: spec.models[0] for pid, spec in aikeys.SPECS.items() if spec.models}
+    assert first["groq"] == "openai/gpt-oss-120b" and first["deepseek"] == "deepseek-flash"
+    assert first["cerebras"] == "gpt-oss-120b" and first["xai"] == "grok-4.7"
+
+
+def test_only_one_place_opens_gemini_clients():
+    from pathlib import Path
+
+    import nova
+
+    users = [p.name for p in Path(nova.__file__).parent.rglob("*.py") if "genai.Client(" in p.read_text("utf-8")]
+    assert users == ["gemini_client.py"]

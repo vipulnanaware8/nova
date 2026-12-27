@@ -45,7 +45,7 @@ def test_free_tier_costs_nothing():
 
     s = Settings()
     assert usage.cost_inr("gemini-flash-lite-latest", 10_000, 10_000, s) == 0
-    assert usage.cost_inr("claude-opus-5-5", 1_000_000, 0, s) == pytest.approx(5.0 * 84)
+    assert usage.cost_inr("claude-opus-5-6", 1_000_000, 0, s) == pytest.approx(4.0 * 84)
 
 
 # ------------------------------------------------------------ knowledge graph
@@ -281,8 +281,8 @@ def test_login_page_config_and_desktop_flow():
 # ------------------------------------------------------------- robustness
 
 def test_dropped_connection_mid_reply_is_handled(tmp_path, monkeypatch):
-    """httpx errors (Wi-Fi drop while Gemini answers) must become a reply, not a crashed thread."""
-    import httpx
+    """httpx2 errors (Wi-Fi drop while Gemini answers) must become a reply, not a crashed thread."""
+    import httpx2
 
     from nova.core.actionlog import ActionLog
     from nova.core.assistant import Assistant
@@ -293,7 +293,7 @@ def test_dropped_connection_mid_reply_is_handled(tmp_path, monkeypatch):
     a = Assistant(s, ActionLog(tmp_path / "a.db"), "key", lambda q: True, lambda *x: None)
 
     def boom(**kw):
-        raise httpx.ReadError("connection aborted")
+        raise httpx2.ReadError("connection aborted")
 
     monkeypatch.setattr(a.provider.client.models, "generate_content", boom)
     reply = a.handle("explain how rainbows form", "typed")
@@ -348,4 +348,29 @@ def test_settings_migration_drops_retired_models(tmp_path, monkeypatch):
     s = config.Settings.load()
     # v4 maps the retired 2.5 models, v5 then moves the strong model off the overloaded flash-latest
     assert s.gemini_strong_model == "gemini-3.5-flash" and s.gemini_model == "gemini-flash-lite-latest"
-    assert s.settings_version == 5
+    assert s.settings_version == 6
+
+
+@pytest.mark.parametrize("saved, expected", [("claude-opus-5-5", "claude-opus-5-6"),
+                                             ("claude-sonnet-5-5", "claude-sonnet-5-5")])
+def test_settings_migration_moves_default_claude_model(tmp_path, monkeypatch, saved, expected):
+    import json
+
+    from nova import config
+
+    f = tmp_path / "settings.json"
+    f.write_text(json.dumps({"settings_version": 5, "model": saved}))
+    monkeypatch.setattr(config, "SETTINGS_FILE", f)
+    assert config.Settings.load().model == expected
+
+
+@pytest.mark.parametrize("version, saved, expected", [(5, "system", "dark"), (5, "light", "light"), (6, "system", "system")])
+def test_settings_migration_starts_the_dark_space_look_once(tmp_path, monkeypatch, version, saved, expected):
+    import json
+
+    from nova import config
+
+    f = tmp_path / "settings.json"
+    f.write_text(json.dumps({"settings_version": version, "theme": saved}))
+    monkeypatch.setattr(config, "SETTINGS_FILE", f)
+    assert config.Settings.load().theme == expected
