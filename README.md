@@ -308,7 +308,7 @@ Local STT (faster-whisper) + local LLM (Ollama, e.g. Qwen/Llama) handle system, 
 | Wake word | Vosk small Indian-English model with a wake-phrase grammar (offline, works without training a custom model) |
 | Speech-to-text | faster-whisper `small`, local, auto-detects en/hi/mr |
 | Text-to-speech | Edge neural voices (en-IN / hi-IN / mr-IN), Windows SAPI fallback offline |
-| Brain | Claude Opus 5.5 via Anthropic SDK, manual tool loop, server-side web search/fetch, refusal fallback |
+| Brain | Claude Opus 5.6 via Anthropic SDK, manual tool loop, server-side web search/fetch, refusal fallback |
 | Agents | System Control, File, Web, Media, Q&A (Claude), plus undo / activity tools — 29 tools |
 | Safety | Kill switch, safe/ask/blocked permissions, confirm by click or voice, SQLite action log with undo |
 | Reliability | Supervisor restarts on crash, single instance, start with Windows |
@@ -326,7 +326,7 @@ Local STT (faster-whisper) + local LLM (Ollama, e.g. Qwen/Llama) handle system, 
 | Google agent | Gmail search/read/send/reply/mark-read, Calendar list/create (Meet)/delete, Drive search/open, Contacts |
 | Microsoft agent | Outlook mail search/read/send/reply, calendar list/create (Teams)/delete, OneDrive search/open, To Do |
 | Account security | OAuth only; tokens encrypted with Windows DPAPI; unlinked accounts' tools are hidden from the model |
-| Phone app | Expo (React Native, SDK 57): sign-in, PC picker, chat, voice clips transcribed on the PC, spoken replies, Allow/Deny prompts |
+| Phone app | Expo (React Native, SDK 58): sign-in, PC picker, chat, voice clips transcribed on the PC, spoken replies, Allow/Deny prompts |
 | Sync | Sync server runs inside the desktop app on the LAN; PC client relays phone commands; offline queue |
 | Not in this phase | Voice ID (user deferred), Teams chat messages (work accounts only, later), Gemini web search (quota) |
 

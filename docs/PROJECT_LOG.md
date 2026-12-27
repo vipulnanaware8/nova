@@ -36,7 +36,15 @@ phone TS 999, Kotlin 292, config/tools 187), ~1,240 lines of tests, ~1,050 lines
 (`cd server; ..\.venv\Scripts\python -m pytest tests`), mobile `npx tsc --noEmit` + `npx expo lint` clean.
 
 ### Pending / next steps
-U. **The phone has never been tested.** `Desktop\Nova-phone-hud.apk` (61 MB) has the new chat features
+U. **Upgraded and installed on `E:\nova` (Session 9, branch `upgrade/2026-12`, committed and pushed 2026-12-27; D: copy untouched).** Left: owner
+   tries the new look, double clap and webcam live; PC look on website + phone; new features (owner picks); merge the
+   branch into `main`.
+C. **Nova crashed once on 2026-12-27 at 10:07:58** (0xC0000005 in ntdll.dll, main process, 18 s after a voice command was
+   transcribed; the supervisor restarted it). Cause not found: there is no Python stack trace of native crashes.
+A. **Firebase App Check is now enforced** (calls without a token → 401), but the website sends no token → website AI
+   probably fails. Fix: reCAPTCHA App Check in the website, or turn enforcement off in the Firebase console.
+B. Next phone APK (Expo 58): needs Android platform 37 + build-tools 37 in `D:\AndroidBuild`; not built yet.
+T. **The phone has never been tested.** `Desktop\Nova-phone-hud.apk` (61 MB) has the new chat features
    (streaming, markdown, chat list, message buttons) and the HUD look. The phone has never appeared in
    `adb devices`: Auto Blocker off → Developer options → USB debugging → Allow.
 W2. **The website's HUD look is written but not deployed** — run `tools\deploy_web.py` once the owner agrees.
@@ -49,6 +57,8 @@ F. Face unlock of Windows is **not possible** (no IR camera, no compiler, and a 
 J. Owner decided **not** to set up face recognition (2026-10-20) → camera guard runs with "any face = owner":
    welcome back + lock when away work, intruder photos are off. Shortcut if they change their mind: tray ›
    Set up my face, or say "set up my face". Windows Hello Face isn't possible (no IR camera); fingerprint set up.
+N. **Nova gets a new name before the public launch** (owner, 2026-12-27; name not chosen yet). Don't upload the current
+   .aab: `com.nova.assistant` is permanent after the first upload. Owner wants to register the name as a trademark.
 P. **Google Play**: .aab rebuilt 2026-10-23 (`Desktop\Nova-play-2026-10-23.aab`, play flavour and upload-key
    signature verified); listing text ready. Owner: Play developer account ($25 + ID) → Internal testing →
    upload the .aab → add App signing SHA-1/256 to Firebase + register App Check (store/play-console.md) → closed test
@@ -1027,3 +1037,95 @@ under `mobile/` or `web/` mentions curtain / sentry / intruder / face login; it 
   3 s after net_down; supervisor restarted it) - cause not found, watch for repeats. The restarted Nova couldn't
   open the WhatsApp tunnel and never retried → `_start` failures now retry every 60 s (`RETRY_S`) and log a
   warning instead of an ERROR; regression test. WhatsApp live again 18:33; check_all all pass.
+
+## Session 9 — 2026-12-26
+
+- Repo cloned fresh to `E:\nova` (old copy ran from `D:\AI VOICE ASSISTANT`). Owner: **upgrade first, then install**;
+  chose all of: AI models + libraries, speed + stability, pending work, new features; on PC, phone and website.
+- **Claude Opus 5.5 → 5.6** (same price; Anthropic keeps requests 30 days). Settings v6 moves saved `claude-opus-5-5`.
+  Opus 5.6 returns a 400 when the system prompt or tools change mid-conversation (persona, permissions, linked
+  accounts) → `prefix_mismatch_behavior: drop_block`. No `fallbacks` for Haiku. `max_tokens` 64000. Web tools
+  `_20260318`. SDK `anthropic>=2.0,<3`. Price table corrected (Opus 4/20, Sonnet 2/10, Haiku 0.10/0.50).
+- **Repeated crashes**: `console.log` shows Nova dying again and again from 10-20 to 11-25, mostly 0xC0000374 (heap
+  corruption), usually around the gesture watcher, some with OpenCV "Unknown C++ exception". Exact culprit
+  (webcam driver or pycaw COM) not proven → both now run in a helper process (`nova/core/camera.py`,
+  `camera_worker.py`): a crash or a 20 s hang ends only the helper; 3 crashes in 10 min → camera rests.
+  **Not yet tried with the real webcam.**
+- `nova.log` never rotated (the supervisor kept it open) → `_OpenPerLine`. Another program answering on port 8765
+  logged a traceback every retry → one warning. Stopping speech mid-sentence could start the offline voice → fixed.
+- Tests `tests/test_stability.py` (8). Run without installing, using stand-ins for missing packages: 313 passed, 8 failed;
+  the same 8 fail on the old code. check_all not run yet (needs the install).
+
+### 2026-12-27 — Particle core + double clap (owner: "UI like particles when I clap", research GitHub first)
+- Owner chose: **particle core** look; **double clap wakes Nova**; **PC first**, then website and phone after approval.
+- Looked at mgk71231/nova-assistant and akariwill/akari (MIT particle orbs) and scAIentist/jarvis-clap +
+  Julian-Ivanov/jarvis-voice-assistant (double clap by loudness only). Code here is our own.
+- `nova/ui/particles.py`: 18,000 particles, all motion in the vertex shader; drawn off-screen, read back through two
+  pixel buffers (1350×630: 9.2 → 2.7 ms), painted with QPainter (a live QOpenGLWidget would switch the whole translucent
+  window to OpenGL). No OpenGL / driver error → the old painted orb. `ClapBurst` = click-through full-screen burst
+  (1.5 s, skipped when Windows animation effects are off). `VoiceOrb` uses it everywhere (Home, floating orb, login).
+- The orb timer ran at 30 fps even when hidden → runs only while visible; 60 fps active, 30 idle, 15 behind other windows.
+- `nova/voice/claps.py`: jump + high-frequency share + fast decay + lone pair 0.14-0.65 s apart. Ignored while Nova speaks
+  or works. Synthetic sounds: 300/300 double claps in a quiet room, 253/300 in a loud one; 0 false alarms on single claps,
+  applause, knocks, typing, coughs, a beat (300 each) and 279 s of Windows voices. **Not yet tried with the real mic.**
+- Home page redone (core, greeting, "Ask Nova anything" box). Settings: "Clap twice to wake Nova", "Particle core".
+- Tests: old copy's venv (`D:\AI VOICE ASSISTANT\.venv`) runs this code without installing (own APPDATA) → desktop
+  340 passed, 3 skipped; server 12 passed. The 8 failures noted above were only missing packages. Not run yet:
+  check_all, `Open Nova.bat` launch.
+
+### 2026-12-27 — Space glass look on all PC pages (owner: "I want to change appearance of Nova")
+- Owner chose: **dark space glass**, keep the particle core, **cyan and blue**, scope **all pages match**. Not chosen (offered
+  again later): Settings in groups + search, particle core in the full-screen HUD, restyled pop-ups/widget.
+- Owner asked which drive: install goes to **E:\nova**, still after the upgrade; keep pip's temporary files off C: (11 GB free).
+- `theme.py`: new dark + light palettes (`accent_text`, `sidebar`), accent #2a6ff0; `theme.palette()` = colours in use.
+  `widgets.SpaceBackground` (MainWindow's base) paints gradient + stars once per size/theme. `icons.py`: line icons drawn as
+  SVG in the theme's colour (`IconButton`, `IconLabel`), no emoji left in the main window. Pages share one heading
+  (`NavTabs.addTab(..., subtitle)`). Home: smaller Today card; "Good evening" until 4 am.
+- Settings v6 also moves theme "system" → "dark" once. Pop-ups only take the new colours.
+- Every page rendered in both themes with sample data (`tests/test_look.py`); real app launch still waits for the install.
+
+### 2026-12-27 — "The previous install sometimes hung my PC"
+- **Found (old logs + Windows event log, read only):** memory 95-100 % about 25 times 17-25 Nov, `dwm.exe` not responding
+  twice. 15.5 GB PC, Chrome often 2-5 GB. Nova's likely share: Whisper `medium` loaded at every start (live settings are
+  `stt_engine` local, `stt_model` medium), 7 plug-ins starting at once, webcam opened every 4 s, and the `keyboard`
+  package's hook, which makes every key press in Windows wait for Nova (likely, not proven).
+- **Not Nova:** Windows logged `wlanext.exe` (Wi-Fi driver helper, Intel AX211) holding 13-14.5 GB on 20 and 22 Dec, when
+  Nova hadn't run since 25 Nov → looks like a leak in the Wi-Fi driver. Owner: update the Intel Wi-Fi driver.
+- **Fixed:** `core/hotkeys.py` (Windows RegisterHotKey instead of the hook; a key another program owns moves to
+  Ctrl+Alt+same key: OneNote has Win+Alt+N → Nova uses Ctrl+Alt+N); Whisper opens from disk without an internet check,
+  takes a smaller downloaded model when memory is short, isn't preloaded when tight, unloads after 10 idle minutes when
+  tight (`core/load.py`); plug-ins start one by one; webcam off while the owner types (no face profile); gestures off
+  when memory is tight; camera helper at low priority; Nova never offers to close / closes Windows' own processes;
+  memory warnings count memory moved to disk, so leaks show.
+- **Mistake found:** an earlier test run on 26 Dec upgraded the owner's live `settings.json` to version 6 (tests didn't isolate
+  it). Now they do (`conftest.py`). The briefing test also only passed in India's time zone → fixed.
+- Tests `tests/test_freeze.py`. Not yet tried in the running app (needs the install).
+
+### 2026-12-27 — No tone when Nova wakes (owner: "sounds like a notification, I don't want that")
+- Removed both tones (start of listening, and "heard you" after the command) for "Hey Nova", double clap and the Talk
+  hotkey; the orb shows listening instead. `tts.chime` is gone. Regression test `test_waking_nova_makes_no_sound`.
+- Nova now runs from `E:\nova` (seen 2026-12-27 09:52). C: had only 3.6 GB free (guardian warning).
+
+### 2026-12-27 — Packages updated, installed on E:
+- **All Python packages on current versions**, each with an upper limit (`requirements.txt`). google-genai 3 defaults to API v1,
+  where the `-latest` models and live voice don't exist, and raises httpx2 errors → `core/gemini_client.py` opens every
+  client (v1beta). `pypdf` and `qrcode` were missing from the requirements. Real Gemini key: text and Live connect.
+- **AI model lists refreshed** (`aikeys.py`): Groq's Llama 3.3 and DeepSeek's `deepseek-chat` were retired this summer.
+- **Phone:** Expo 58 / RN 0.88 / Firebase 27; typecheck, lint, expo-doctor 20/20 and the JS bundle pass. APK not built.
+- **GitHub was 15 commits behind the D: copy** (face curtain, phone chat, HUD look, two crash fixes). The upgrade had been
+  based on GitHub → merged. PC keeps today's space glass look; pyttsx3 is gone (its shared engine was the heap crash).
+  Audio meters now live in the camera helper process. The live website already had the HUD look.
+- **Memory:** Nova reserved 3.8 GB. Intel MKL takes 1.9 GB when Whisper opens and OpenBLAS 0.7 GB → `CT2_USE_MKL=0`,
+  `OPENBLAS_NUM_THREADS=1` in `__main__.py` (same speed).
+- Autostart, Desktop and Start-menu shortcuts point to E:. Backup of the app data: `E:\nova_backup_2026-12-27`.
+- Gotcha: two Claude sessions worked in this folder at once and one overwrote the other's edits (restored). Check
+  `git status` before copying files over.
+
+### 2026-12-27 — New name for Nova (owner: launch publicly and make a trademark)
+- "Nova" is crowded (AI Chatbot - Nova, Amazon Nova, Nova Voice). Owner is choosing from web-searched names; a web search is
+  not a trademark search → check IP India + Google Play before renaming. No code changed yet.
+- The rename touches: PC, phone, website and store text, Android package + Firebase app, web address, and the wake phrase
+  (none of the made-up names tried are in the Vosk vocabulary). Keep the settings folder and saved-key names so nothing is lost.
+- check_all after the merge: desktop 425 passed, 1 skipped, server 12, phone typecheck + lint clean. Two FAILs left: the website
+  isn't deployed (waiting for the owner) and the 10:08 crash (pending item C).
+- Committed in groups (no co-author trailer, owner's rule) and pushed with the 15 older commits.

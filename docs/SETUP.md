@@ -26,9 +26,9 @@ Closing the window does **not** stop Nova — it keeps listening in the tray. Us
 
 | How | What to do |
 |---|---|
-| Wake word | Say **"Hey Nova"**, wait for the chime, speak. Or say it in one breath: "Hey Nova, open Chrome". |
+| Wake word | Say **"Hey Nova"**, wait until the orb shows it is listening (there is no sound), speak. Or say it in one breath: "Hey Nova, open Chrome". |
 | Push-to-talk | **Win + Alt + Space**, then speak |
-| Type | **Win + Alt + N** opens the command bar anywhere |
+| Type | **Win + Alt + N** opens the command bar anywhere (**Ctrl + Alt + N** if OneNote already uses it) |
 | Phone | The Nova phone app (section 8) |
 | Kill switch | Say **"Nova stop"**, press **Ctrl + Alt + X**, click the orb, or the Stop button |
 | Undo | Say/type "undo", or Activity tab → *Undo last action* |

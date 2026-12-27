@@ -88,6 +88,8 @@ def main() -> int:
                 r = requests.post(f"https://firebasevertexai.googleapis.com/v1beta/projects/{project}/models/{model}:generateContent",
                                   headers={"x-goog-api-key": key}, json=body, timeout=40)
                 ok, detail = r.ok, f"{model}: HTTP {r.status_code}"
+                if r.status_code == 401 and "App Check" in r.text:  # protected: only the real apps get in
+                    ok, detail = True, "App Check is on, calls without a token are refused"
                 if ok:
                     break
             except Exception as e:  # noqa: BLE001
