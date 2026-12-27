@@ -81,7 +81,7 @@ class TextToSpeech:
             spoken = 0
             while not self._stop.is_set():
                 item = ready.get()
-                if item is None:
+                if item is None or self._stop.is_set():  # stopped while waiting: don't start the offline voice
                     break
                 if isinstance(item, Exception):
                     log.warning("Edge TTS failed (%s); using offline voice", item)
@@ -109,6 +109,8 @@ class TextToSpeech:
                     break
                 if chunk["type"] == "audio":
                     mp3.extend(chunk["data"])
+        if self._stop.is_set():
+            return np.zeros(0, dtype=np.int16)  # cut-off audio can't be decoded
         decoded = miniaudio.decode(
             bytes(mp3),
             output_format=miniaudio.SampleFormat.SIGNED16,
@@ -185,13 +187,3 @@ def _offline_voice_loop(jobs: queue.Queue) -> None:
             log.exception("offline voice failed")
         finally:
             done.set()
-
-
-def chime(kind: str = "listen") -> None:
-    """Short non-blocking tone: rising for 'listen', falling for 'done'."""
-    rate = 24000
-    t = np.linspace(0, 0.12, int(rate * 0.12), endpoint=False)
-    freqs = (660, 880) if kind == "listen" else (880, 560)
-    tone = np.concatenate([np.sin(2 * np.pi * f * t) for f in freqs])
-    env = np.minimum(1, np.minimum(np.arange(len(tone)), np.arange(len(tone))[::-1]) / 300)
-    sd.play((tone * env * 0.25).astype(np.float32), rate)

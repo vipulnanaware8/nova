@@ -9,6 +9,7 @@ import webbrowser
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QPushButton, QVBoxLayout
 
+from nova.ui import theme
 from nova.ui import glass
 from nova.ui.widgets import VoiceOrb
 
@@ -41,7 +42,7 @@ class LoginDialog(QDialog):
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.login_btn = QPushButton("Log in")
-        self.login_btn.setStyleSheet(BUTTON.format(bg="#5e5ce6", fg="white", border="none", hover="#7d7aff"))
+        self.login_btn.setStyleSheet(BUTTON.format(bg=theme.ACCENT, fg="white", border="none", hover=theme.ACCENT_HOVER))
         self.login_btn.clicked.connect(lambda: self._open("login"))
         self.signup_btn = QPushButton("Sign up for free")
         self.signup_btn.setStyleSheet(BUTTON.format(bg="transparent", fg="palette(text)", border="1px solid rgba(128,128,128,0.35)",

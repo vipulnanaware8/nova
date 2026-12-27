@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 from nova.core import aikeys
+from nova.ui import theme
 from nova.ui import glass
 from nova.ui.login import BUTTON
 from nova.ui.widgets import VoiceOrb
@@ -67,7 +68,7 @@ class KeyDialog(QDialog):
         self.key.setPlaceholderText("Paste your API key")
         self.key.returnPressed.connect(self._connect)
         self.connect_btn = QPushButton("Connect")
-        self.connect_btn.setStyleSheet(BUTTON.format(bg="#5e5ce6", fg="white", border="none", hover="#7d7aff"))
+        self.connect_btn.setStyleSheet(BUTTON.format(bg=theme.ACCENT, fg="white", border="none", hover=theme.ACCENT_HOVER))
         self.connect_btn.clicked.connect(self._connect)
         self.status = QLabel("")
         self.status.setWordWrap(True)

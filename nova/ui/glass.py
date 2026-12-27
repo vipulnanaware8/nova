@@ -49,7 +49,7 @@ def apply_glass(widget: QWidget, dark: bool, rounded: bool = False) -> bool:
         hwnd = int(widget.winId())
         _set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1 if dark else 0)
         # Match the title bar to the theme even when Windows tints title bars with the accent colour
-        _set(hwnd, DWMWA_CAPTION_COLOR, _colorref("#16161f" if dark else "#f1f1f8"))
+        _set(hwnd, DWMWA_CAPTION_COLOR, _colorref("#0a1430" if dark else "#e6efff"))
         _set(hwnd, DWMWA_TEXT_COLOR, _colorref("#f2f2f8" if dark else "#1b1b2a"))
         if rounded:
             _set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)

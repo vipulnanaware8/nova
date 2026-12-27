@@ -8,14 +8,16 @@ import random
 import time
 from typing import Callable
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from nova.ui import particles, theme
 from nova.ui.glass import fade_in_child
+from nova.ui.icons import IconButton, IconLabel
 
 # --------------------------------------------------------------- navigation
 
@@ -56,9 +58,10 @@ class NavTabs(QWidget):
         layout.addWidget(self.sidebar)
         layout.addWidget(self.stack, 1)
 
-    def addTab(self, widget: QWidget, label: str, icon: str = "") -> int:
-        index = self.stack.addWidget(widget)
-        button = QPushButton(f"{icon}   {label}" if icon else label, objectName="nav")
+    def addTab(self, widget: QWidget, label: str, icon: str, subtitle: str = "") -> int:
+        """icon = a name from nova/ui/icons.py. With a subtitle the page gets the common heading."""
+        index = self.stack.addWidget(self._with_heading(widget, label, subtitle) if subtitle else widget)
+        button = IconButton(icon, f"  {label}", objectName="nav")
         button.setCheckable(True)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.group.addButton(button, index)
@@ -66,6 +69,19 @@ class NavTabs(QWidget):
         if index == 0:
             button.setChecked(True)
         return index
+
+    @staticmethod
+    def _with_heading(widget: QWidget, title: str, subtitle: str) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 18, 0, 0)
+        lay.setSpacing(0)
+        for text, name in ((title, "h1"), (subtitle, "muted")):
+            label = QLabel(text, objectName=name)
+            label.setContentsMargins(22, 0, 22, 0)
+            lay.addWidget(label)
+        lay.addWidget(widget, 1)
+        return page
 
     def setCurrentIndex(self, index: int) -> None:
         if index == self.stack.currentIndex():
@@ -169,17 +185,18 @@ IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 
 
 def file_icon(path: str) -> str:
+    """Name of the line icon for this kind of file."""
     from pathlib import Path
 
     ext = Path(path).suffix.lower()
-    for icon, exts in (("🖼️", IMAGE_SUFFIXES | {".heic", ".tif", ".tiff"}), ("📕", {".pdf"}),
-                       ("📝", {".docx", ".doc", ".odt", ".rtf", ".txt", ".md"}),
-                       ("📊", {".xlsx", ".xls", ".csv", ".ods", ".tsv"}), ("📽️", {".pptx", ".ppt", ".odp"}),
-                       ("🎵", {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus"}),
-                       ("🎬", {".mp4", ".mov", ".avi", ".mkv", ".webm"})):
+    for icon, exts in (("image", IMAGE_SUFFIXES | {".heic", ".tif", ".tiff"}),
+                       ("text", {".pdf", ".docx", ".doc", ".odt", ".rtf", ".txt", ".md"}),
+                       ("table", {".xlsx", ".xls", ".csv", ".ods", ".tsv"}), ("slides", {".pptx", ".ppt", ".odp"}),
+                       ("music", {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus"}),
+                       ("video", {".mp4", ".mov", ".avi", ".mkv", ".webm"})):
         if ext in exts:
             return icon
-    return "📄"
+    return "file"
 
 
 class FileTile(QWidget):
@@ -206,10 +223,13 @@ class FileTile(QWidget):
                                      Qt.TransformationMode.SmoothTransformation))
             lay.addWidget(img)
         size = p.stat().st_size if p.exists() else 0
-        name = QLabel(f"{file_icon(path)}  {p.name}" + (f"   · {size / 1024 / 1024:.1f} MB" if size > 1_000_000
+        name = QLabel(p.name + (f"   · {size / 1024 / 1024:.1f} MB" if size > 1_000_000
                                                           else f"   · {size // 1024 or 1} KB" if size else ""))
         name.setObjectName("bubbleMeta")
-        lay.addWidget(name)
+        line = QHBoxLayout()
+        line.addWidget(IconLabel(file_icon(path), color="" if big else "#ffffff"))  # small tiles sit in the blue bubble
+        line.addWidget(name, 1)
+        lay.addLayout(line)
         if big:
             folder = QPushButton("Show in folder")
             folder.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -320,7 +340,7 @@ class AttachmentBar(QWidget):
             if w:
                 w.deleteLater()
         for p in self.files:
-            chip = QPushButton(f"{file_icon(p)} {Path(p).name[:28]}   ✕", objectName="chip")
+            chip = IconButton(file_icon(p), f"{Path(p).name[:28]}   ×", size=16, objectName="chip")
             chip.setToolTip(f"{p}\nClick to remove")
             chip.clicked.connect(lambda _=False, path=p: self._remove(path))
             self.row.insertWidget(self.row.count() - 1, chip)
@@ -336,37 +356,91 @@ class AttachmentBar(QWidget):
 
 
 class VoiceOrb(QWidget):
-    """Glowing orb with a ring of bars that move with the voice.
+    """Nova's particle core (nova/ui/particles.py), or a glowing orb with a ring of bars when the graphics card
+    can't draw it. Both move with the voice.
     level_source() should return 0..1 (mic while listening, Nova's audio while speaking)."""
 
     clicked = Signal()
 
-    def __init__(self, size: int = 180, compact: bool = False):
+    def __init__(self, size: int = 180, compact: bool = False, wide: bool = False):
         super().__init__()
-        self.setFixedSize(size, size)
+        if wide:  # fills the row, so orbits and dust have room around the core
+            self.setMinimumHeight(size)
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        else:
+            self.setFixedSize(size, size)
+        self.motion = particles.Motion()
         self.compact = compact
         self.state = "idle"  # idle | listening | thinking | speaking
         self.level_source: Callable[[], float] = lambda: 0.0
         self._levels = [0.0] * 48
         self._t0 = time.monotonic()
-        self._timer = QTimer(self, interval=33, timeout=self.update)
-        self._timer.start()
+        self._timer = QTimer(self, interval=33, timeout=self._tick)  # runs only while the orb is on the screen
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def set_state(self, state: str) -> None:
         self.state = state
 
+    def showEvent(self, e) -> None:
+        self._timer.start()
+        super().showEvent(e)
+
+    def hideEvent(self, e) -> None:
+        self._timer.stop()
+        particles.release(self.motion)
+        super().hideEvent(e)
+
+    def _tick(self) -> None:
+        # Smooth while something happens, calmer when idle, slow behind other windows
+        interval = 16 if self.state != "idle" else 33 if self.isActiveWindow() else 66
+        if self._timer.interval() != interval:
+            self._timer.setInterval(interval)
+        self.update()
+
+    def _paint_particles(self) -> bool:
+        r = particles.renderer()
+        if r is None:
+            return False
+        ratio = self.devicePixelRatioF()
+        h = max(1, round(self.height() * ratio))
+        w = max(1, min(round(self.width() * ratio), round(h * 2.2)))  # nothing to see further out
+        light = self.palette().color(self.foregroundRole()).lightness() < 128  # dark text = light theme
+        level = self.level_source() if self.state in ("listening", "speaking") else 0.0
+        self.motion.step(self.state, level, light)
+        radius = min(w, h) * 0.27
+        try:
+            image = r.render(QSize(w, h), QPointF(w / 2, h / 2), radius, self.motion, light=light)
+        except Exception as e:
+            particles.fail(e)
+            return False
+        p = QPainter(self)
+        c = QPointF(self.width() / 2, self.height() / 2)
+        glow_r = radius / ratio * (1.75 + self.motion.energy * 0.3)
+        glow = QRadialGradient(c, glow_r)
+        color = QColor.fromRgbF(*(float(x) for x in self.motion.a))
+        for at, strength in ((0.0, 0.34), (0.45, 0.13), (1.0, 0.0)):
+            color.setAlphaF(min(1.0, strength * (0.8 + self.motion.energy) * (0.6 if light else 1.0)))
+            glow.setColorAt(at, color)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(c, glow_r, glow_r)
+        p.drawImage(QRectF(c.x() - w / ratio / 2, 0, w / ratio, self.height()), image)
+        p.end()
+        return True
+
     def mousePressEvent(self, _e) -> None:
         self.clicked.emit()
 
     def paintEvent(self, _e) -> None:
+        if not self.compact and self._paint_particles():
+            return
         t = time.monotonic() - self._t0
-        w = self.width()
-        c = QPointF(w / 2, w / 2)
+        w = min(self.width(), self.height())
+        c = QPointF(self.width() / 2, self.height() / 2)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        colors = {"listening": ("#64d2ff", "#5e5ce6"), "thinking": ("#bf5af2", "#5e5ce6"),
-                  "speaking": ("#30d158", "#64d2ff")}.get(self.state, ("#64d2ff", "#5e5ce6"))
+        colors = {"listening": ("#5fd4ff", "#2a6ff0"), "thinking": ("#bf5af2", "#5e5ce6"),
+                  "speaking": ("#30d158", "#64d2ff")}.get(self.state, ("#5fd4ff", "#2a6ff0"))
         base = w * (0.30 if not self.compact else 0.40)
         breathe = math.sin(t * 2.0) * (w * 0.012)
         r = base + breathe
@@ -418,14 +492,14 @@ class VoiceOrb(QWidget):
 
 
 QUICK_ACTIONS = [
-    ("📅", "My day", "What's on my calendar today and do I have any reminders?"),
-    ("📝", "What did I do today?", "What did I do today?"),
-    ("🎵", "Play music", "Play some relaxing music on YouTube"),
-    ("⏸", "Pause / play", "pause"),
-    ("🔒", "Lock PC", "lock my pc"),
-    ("🎙️", "Live talk", "live mode"),
-    ("🌙", "Dark mode", "dark mode on"),
-    ("⏰", "10-min timer", "set a timer for 10 minutes"),
+    ("calendar", "My day", "What's on my calendar today and do I have any reminders?"),
+    ("list", "What did I do today?", "What did I do today?"),
+    ("music", "Play music", "Play some relaxing music on YouTube"),
+    ("pause", "Pause / play", "pause"),
+    ("lock", "Lock PC", "lock my pc"),
+    ("wave", "Live talk", "live mode"),
+    ("moon", "Dark mode", "dark mode on"),
+    ("clock", "10-min timer", "set a timer for 10 minutes"),
 ]
 
 
@@ -434,48 +508,57 @@ class HomePage(QWidget):
 
     action = Signal(str)
     orb_clicked = Signal()
+    asked = Signal()  # typed on the Home page: show the chat, where the answer appears
 
-    def __init__(self, user_name: Callable[[], str]):
+    def __init__(self, user_name: Callable[[], str], hint: Callable[[], str] = lambda: "Tap the core to talk"):
+        """hint() = how to wake Nova, shown while there is no status to show."""
         super().__init__()
-        self.user_name = user_name
+        self.user_name, self.hint = user_name, hint
+        self._status = ""
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(28, 24, 28, 24)
-        outer.setSpacing(18)
+        outer.setContentsMargins(28, 12, 28, 20)
+        outer.setSpacing(10)
 
-        top = QHBoxLayout()
-        left = QVBoxLayout()
-        self.greeting = QLabel(objectName="h1")
-        self.subtitle = QLabel("Say “Hey Nova” or tap the orb", objectName="muted")
-        left.addStretch()
-        left.addWidget(self.greeting)
-        left.addWidget(self.subtitle)
-        self.status = QLabel("", objectName="muted")
-        left.addWidget(self.status)
-        left.addStretch()
-        top.addLayout(left, 1)
-        self.orb = VoiceOrb(190)
+        self.orb = VoiceOrb(230, wide=True)
         self.orb.clicked.connect(self.orb_clicked)
-        top.addWidget(self.orb)
-        outer.addLayout(top)
+        outer.addWidget(self.orb, 1)
+        self.greeting = QLabel(objectName="h1")
+        self.status = QLabel("", objectName="muted")
+        for label in (self.greeting, self.status):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            outer.addWidget(label)
+        ask = QHBoxLayout()
+        self.ask = QLineEdit(objectName="chatInput", placeholderText="Ask Nova anything…")
+        self.ask.setMaximumWidth(620)
+        self.ask.returnPressed.connect(self._ask)
+        mic = IconButton("mic", objectName="round")
+        mic.setProperty("primary", True)
+        mic.setToolTip("Talk to Nova")
+        mic.clicked.connect(self.orb_clicked)
+        ask.addStretch(1)
+        ask.addWidget(self.ask, 6)
+        ask.addWidget(mic)
+        ask.addStretch(1)
+        outer.addLayout(ask)
 
         # today card
         today = QFrame(objectName="card")
-        tl = QVBoxLayout(today)
-        tl.setContentsMargins(18, 14, 18, 16)
-        tl.addWidget(QLabel("TODAY", objectName="h2"))
-        row = QHBoxLayout()
+        tl = QHBoxLayout(today)
+        tl.setContentsMargins(18, 12, 18, 12)
+        tl.setSpacing(24)
+        left = QVBoxLayout()
+        left.setSpacing(0)
+        left.addWidget(QLabel("TODAY", objectName="h2"))
         self.active = QLabel("–", objectName="big")
-        row.addWidget(self.active)
-        row.addSpacing(10)
         self.active_note = QLabel("active at the PC", objectName="muted")
-        row.addWidget(self.active_note, 0, Qt.AlignmentFlag.AlignBottom)
-        row.addStretch()
         self.next_reminder = QLabel("", objectName="muted")
-        row.addWidget(self.next_reminder, 0, Qt.AlignmentFlag.AlignBottom)
-        tl.addLayout(row)
+        for label in (self.active, self.active_note, self.next_reminder):
+            left.addWidget(label)
+        left.addStretch()
+        tl.addLayout(left)
         self.bars = QVBoxLayout()
-        self.bars.setSpacing(6)
-        tl.addLayout(self.bars)
+        self.bars.setSpacing(4)
+        tl.addLayout(self.bars, 1)
         outer.addWidget(today)
 
         # quick actions
@@ -483,12 +566,11 @@ class HomePage(QWidget):
         grid = QGridLayout()
         grid.setSpacing(10)
         for i, (icon, label, command) in enumerate(QUICK_ACTIONS):
-            b = QPushButton(f"{icon}  {label}", objectName="quick")
+            b = IconButton(icon, f"  {label}", objectName="quick")
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, c=command: self.action.emit(c))
             grid.addWidget(b, i // 4, i % 4)
         outer.addLayout(grid)
-        outer.addStretch()
 
         self._timer = QTimer(self, interval=60_000, timeout=self.refresh)
         self._timer.start()
@@ -501,9 +583,10 @@ class HomePage(QWidget):
         from nova.core.activity import day_summary
 
         hour = dt.datetime.now().hour
-        part = "morning" if hour < 12 else "afternoon" if hour < 17 else "evening"
+        part = "evening" if hour < 4 else "morning" if hour < 12 else "afternoon" if hour < 17 else "evening"
         name = self.user_name().strip()
         self.greeting.setText(f"Good {part}{', ' + name if name else ''}")
+        self.set_status(self._status)  # the wake settings may have changed
         try:
             s = day_summary(dt.date.today().isoformat())
         except Exception:
@@ -522,11 +605,20 @@ class HomePage(QWidget):
             self.bars.addWidget(QLabel("Your day's activity will show up here.", objectName="muted"))
         rows = storage.query("SELECT text, due_at FROM reminders WHERE active = 1 ORDER BY due_at LIMIT 1")
         self.next_reminder.setText(
-            f"⏰ Next: {rows[0]['text']} at {time.strftime('%I:%M %p', time.localtime(rows[0]['due_at'])).lstrip('0')}"
+            f"Next: {rows[0]['text']} at {time.strftime('%I:%M %p', time.localtime(rows[0]['due_at'])).lstrip('0')}"
             if rows else "")
+        self.next_reminder.setVisible(bool(rows))
 
     def set_status(self, text: str) -> None:
-        self.status.setText(text)
+        self._status = text
+        self.status.setText(text or self.hint())
+
+    def _ask(self) -> None:
+        text = self.ask.text().strip()
+        if text:
+            self.ask.clear()
+            self.action.emit(text)
+            self.asked.emit()
 
 
 class _Bar(QWidget):
@@ -549,14 +641,67 @@ class _Bar(QWidget):
         from PySide6.QtGui import QLinearGradient
 
         grad = QLinearGradient(fill.topLeft(), fill.topRight())
-        grad.setColorAt(0, QColor("#64d2ff"))
-        grad.setColorAt(1, QColor("#5e5ce6"))
+        grad.setColorAt(0, QColor(theme.ACCENT_2))
+        grad.setColorAt(1, QColor(theme.ACCENT))
         p.setBrush(grad)
         p.drawRoundedRect(fill, 4, 4)
         p.setPen(text_color)
         p.drawText(QRectF(track.right() + 10, 0, 70, self.height()), Qt.AlignmentFlag.AlignVCenter,
                    f"{self.minutes} min")
         p.end()
+
+
+class SpaceBackground(QWidget):
+    """Deep blue sky with faint stars behind every page (pale blue in the light theme). Drawn once per size."""
+
+    def __init__(self):
+        super().__init__()
+        self._sky: tuple | None = None  # (what it was drawn for, picture)
+
+    def paintEvent(self, _e) -> None:
+        ratio = self.devicePixelRatioF()
+        key = (self.width(), self.height(), ratio, theme.current, theme.glass_on)
+        if self._sky is None or self._sky[0] != key:
+            self._sky = (key, self._draw(ratio))
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._sky[1])
+        p.end()
+
+    def _draw(self, ratio: float):
+        from PySide6.QtGui import QLinearGradient, QPixmap
+
+        w, h, dark = self.width(), self.height(), theme.current == "dark"
+        pix = QPixmap(QSize(max(1, round(w * ratio)), max(1, round(h * ratio))))
+        pix.setDevicePixelRatio(ratio)
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = QRectF(0, 0, w, h)
+        base = QLinearGradient(0, 0, w * 0.4, h)
+        for at, color in ((0, "#0a1430"), (0.5, "#060b1a"), (1, "#03060f")) if dark else (
+                (0, "#e6efff"), (1, "#f5f8fd")):
+            c = QColor(color)
+            c.setAlphaF(0.90 if theme.glass_on else 1.0)  # Windows' blur shows through a little
+            base.setColorAt(at, c)
+        p.fillRect(area, base)
+        for x, y, r, color, strength in ((0.62, 0.18, 0.55, "#1c62c8", 0.26), (0.05, 0.95, 0.50, "#3b3fc4", 0.20),
+                                         (1.0, 0.85, 0.40, "#0f8bb0", 0.14)):
+            cloud = QRadialGradient(QPointF(w * x, h * y), max(w, h) * r)
+            c = QColor(color)
+            c.setAlphaF(strength if dark else strength * 0.45)
+            cloud.setColorAt(0, c)
+            c.setAlpha(0)
+            cloud.setColorAt(1, c)
+            p.fillRect(area, cloud)
+        if dark:
+            rng = random.Random(4)  # the same sky every time
+            p.setPen(Qt.PenStyle.NoPen)
+            for _ in range(w * h // 5200):
+                r = 0.4 + rng.random() ** 3 * 1.1
+                p.setBrush(QColor(200, 225, 255, int(30 + rng.random() ** 2 * 150)))
+                p.drawEllipse(QPointF(rng.random() * w, rng.random() * h), r, r)
+        p.end()
+        return pix
 
 
 def random_level() -> float:

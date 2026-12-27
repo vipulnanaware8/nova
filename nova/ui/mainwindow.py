@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QRadialGradient
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
     QInputDialog, QLabel, QFrame, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox, QTableWidget,
@@ -15,8 +15,8 @@ from PySide6.QtWidgets import (
 from nova.config import Settings
 from nova.core.actionlog import ActionLog
 from nova.core.tools import ASK, BLOCKED, REGISTRY, SAFE
-from nova.ui import theme
-from nova.ui.widgets import AttachmentBar, ChatInput, ChatView, DropArea, HomePage, NavTabs
+from nova.ui.icons import IconButton
+from nova.ui.widgets import AttachmentBar, ChatInput, ChatView, DropArea, HomePage, NavTabs, SpaceBackground
 
 # Edge neural voices Nova can speak with (personality & voice, CE-7)
 VOICE_OPTIONS = {
@@ -28,7 +28,7 @@ VOICE_OPTIONS = {
 }
 
 
-class MainWindow(QWidget):
+class MainWindow(SpaceBackground):
     send_text = Signal(str)
     send_message = Signal(str, list)  # text + attached file paths
     mic_clicked = Signal()
@@ -87,28 +87,35 @@ class MainWindow(QWidget):
         self.setWindowTitle("Nova")
         self.setWindowIcon(icon)
         self.setObjectName("mainWindow")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.resize(1060, 760)
 
-        self.theme_button = QPushButton("🌓  Theme", objectName="nav")
+        self.theme_button = IconButton("theme", "  Theme", objectName="nav")
         self.theme_button.setToolTip("Switch light / dark")
         self.theme_button.clicked.connect(self.theme_toggled)
         tabs = NavTabs(footer=self.theme_button)
-        self.home = HomePage(lambda: self.settings.user_name)
+        self.home = HomePage(lambda: self.settings.user_name, self._wake_hint)
         self.home.action.connect(self.send_text)
         self.home.orb_clicked.connect(self.mic_clicked)
-        tabs.addTab(self.home, "Home", "🏠")
-        tabs.addTab(self._build_chat(), "Chat", "💬")
-        tabs.addTab(self._pad(self._build_activity()), "Activity", "🕘")
-        tabs.addTab(self._pad(self._build_automations()), "Automations", "⚙")
-        tabs.addTab(self._scroll(self._build_accounts()), "Accounts", "👤")
-        tabs.addTab(self._pad(self._build_plugins()), "Plugins", "🧩")
-        tabs.addTab(self._scroll(self._build_settings()), "Settings", "🛠")
+        self.home.asked.connect(lambda: self.tabs.setCurrentIndex(self.TAB_CHAT))
+        tabs.addTab(self.home, "Home", "home")
+        tabs.addTab(self._build_chat(), "Chat", "chat", "Type, talk or drop files here")
+        tabs.addTab(self._pad(self._build_activity()), "Activity", "activity", "Everything Nova did on this PC, newest first")
+        tabs.addTab(self._pad(self._build_automations()), "Automations", "bolt", "Things Nova does by itself")
+        tabs.addTab(self._scroll(self._build_accounts()), "Accounts", "user", "Connect the services Nova can use for you")
+        tabs.addTab(self._pad(self._build_plugins()), "Plugins", "plug", "Add more abilities to Nova")
+        tabs.addTab(self._scroll(self._build_settings()), "Settings", "settings", "Make Nova work the way you like")
         tabs.currentChanged.connect(self._tab_changed)
         self.tabs = tabs
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(tabs)
+
+    def _wake_hint(self) -> str:
+        s = self.settings
+        ways = ([f"say “Hey {s.assistant_name}”"] if s.wake_word_enabled else []) + (["clap twice"] if s.clap_wake else [])
+        text = ", ".join(ways + ["tap the core"])
+        text = " or ".join(text.rsplit(", ", 1))
+        return text[0].upper() + text[1:] + " to talk"
 
     @staticmethod
     def _pad(w: QWidget) -> QWidget:
@@ -145,13 +152,17 @@ class MainWindow(QWidget):
         self.auto_table.setHorizontalHeaderLabels(["On", "Name", "When", "Do", "Last run"])
         self.auto_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.auto_table.verticalHeader().hide()
+        self.auto_table.verticalHeader().setDefaultSectionSize(40)
+        self.auto_table.setShowGrid(False)
+        self.auto_table.setColumnWidth(0, 48)
+        self.auto_table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.auto_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.auto_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        run = QPushButton("Run now")
+        run = IconButton("play", "  Run now", size=16, objectName="primary")
         run.clicked.connect(lambda: self._auto_action(self.automation_run.emit))
-        delete = QPushButton("Delete")
+        delete = IconButton("trash", "  Delete", size=16)
         delete.clicked.connect(lambda: self._auto_action(self.automation_deleted.emit))
-        refresh = QPushButton("Refresh")
+        refresh = IconButton("refresh", "  Refresh", size=16)
         refresh.clicked.connect(self.refresh_automations)
         row = QHBoxLayout()
         row.addStretch()
@@ -209,17 +220,17 @@ class MainWindow(QWidget):
         self.input.setPlaceholderText("Message Nova…  attach or drop any file, or tap the mic and speak")
         self.input.returnPressed.connect(self._send)
         self.input.files_pasted.connect(self.attach_bar.add)
-        clip = QPushButton("📎", objectName="round")
+        clip = IconButton("clip", objectName="round")
         clip.setToolTip("Attach files (any type: photos, PDF, Word, Excel, PowerPoint, audio, video, code…)")
         clip.clicked.connect(self._pick_files)
-        send = QPushButton("➤", objectName="round")
+        send = IconButton("send", objectName="round")
         send.setToolTip("Send")
         send.setProperty("primary", True)
         send.clicked.connect(self._send)
-        mic = QPushButton("🎤", objectName="round")
+        mic = IconButton("mic", objectName="round")
         mic.setToolTip("Speak a command")
         mic.clicked.connect(self.mic_clicked)
-        stop = QPushButton("■", objectName="round")
+        stop = IconButton("stop", objectName="round")
         stop.setToolTip("Kill switch: stop whatever Nova is doing")
         stop.clicked.connect(self.stop_clicked)
         bar = QFrame(objectName="card")
@@ -259,7 +270,7 @@ class MainWindow(QWidget):
 
     def add_message(self, who: str, text: str, source: str = "") -> None:
         mine = who == "user"
-        label = ("You" + (" 🎤" if source == "voice" else "")) if mine else self.settings.assistant_name
+        label = ("You" + (" · voice" if source == "voice" else "")) if mine else self.settings.assistant_name
         self.history.add(who, text, f"{label} · {time.strftime('%H:%M')}")
 
     def set_status(self, text: str) -> None:
@@ -275,10 +286,13 @@ class MainWindow(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.setShowGrid(False)
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        refresh = QPushButton("Refresh")
+        refresh = IconButton("refresh", "  Refresh", size=16)
         refresh.clicked.connect(self.refresh_activity)
-        undo = QPushButton("Undo last action")
+        undo = IconButton("undo", "  Undo last action", size=16)
         undo.clicked.connect(self.undo_clicked)
         row = QHBoxLayout()
         row.addStretch()
@@ -336,7 +350,7 @@ class MainWindow(QWidget):
         self._google_linked = False
 
         # Microsoft
-        m = QGroupBox("Microsoft — Outlook mail & calendar, Teams meetings, OneDrive, To Do")
+        m = QGroupBox("Microsoft — Outlook mail && calendar, Teams meetings, OneDrive, To Do")
         ml = QVBoxLayout(m)
         self.ms_client = QLineEdit(s.ms_client_id)
         self.ms_client.setPlaceholderText("Azure app (client) ID, e.g. 1a2b3c4d-....")
@@ -639,6 +653,11 @@ class MainWindow(QWidget):
         self.plugin_table.setHorizontalHeaderLabels(["On", "Name", "Command or URL", "Env (KEY=value; ...)", "Status"])
         self.plugin_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.plugin_table.verticalHeader().hide()
+        self.plugin_table.verticalHeader().setDefaultSectionSize(40)
+        self.plugin_table.setShowGrid(False)
+        self.plugin_table.setColumnWidth(0, 48)
+        self.plugin_table.setColumnWidth(3, 190)
+        self.plugin_table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         add = QPushButton("Add plug-in")
         add.clicked.connect(lambda: self._add_plugin_row({"enabled": True}))
         remove = QPushButton("Remove selected")
@@ -676,7 +695,7 @@ class MainWindow(QWidget):
         cl = QHBoxLayout(cat)
         self.plugin_pick = QComboBox()
         for entry in PLUGINS:
-            key = "  🔑 needs a key" if entry.get("secret_env") else ""
+            key = " (needs a key)" if entry.get("secret_env") else ""
             self.plugin_pick.addItem(f"{entry['title']} — {entry['description']}{key}", entry["name"])
         add_cat = QPushButton("Add")
         add_cat.setObjectName("primary")
@@ -809,6 +828,13 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ settings tab
 
+    def show_hotkeys(self, moved: dict[str, str]) -> None:
+        """moved: hotkeys another program already had -> the one Nova uses instead."""
+        s = self.settings
+        keys = (("type", s.hotkey_text), ("talk", s.hotkey_talk), ("stop", s.hotkey_stop), ("full HUD", s.hotkey_hud),
+                ("status widget", s.hotkey_hud_widget))
+        self.hotkeys_label.setText("Hotkeys: " + " · ".join(f"{name} <b>{moved.get(k, k)}</b>" for name, k in keys))
+
     def _build_settings(self) -> QWidget:
         s = self.settings
         w = QWidget()
@@ -830,7 +856,7 @@ class MainWindow(QWidget):
                 box.addItem(label, voice)
             box.setCurrentIndex(max(0, box.findData(s.tts_voices.get(lang, options[0][0]))))
             self.voice_boxes[lang] = box
-            preview = QPushButton("▶ Preview")
+            preview = IconButton("play", "  Preview", size=16)
             preview.clicked.connect(lambda _=False, b=box: self.voice_preview.emit(b.currentData()))
             r = QHBoxLayout()
             r.addWidget(box, 1)
@@ -932,6 +958,10 @@ class MainWindow(QWidget):
         self.f_tts_typed.setChecked(s.speak_typed_replies)
         self.f_orb = QCheckBox("Show the orb")
         self.f_orb.setChecked(s.show_orb)
+        self.f_particles = QCheckBox("Particle core (off = simple orb)")
+        self.f_particles.setChecked(s.particles)
+        self.f_clap = QCheckBox("Clap twice to wake Nova")
+        self.f_clap.setChecked(s.clap_wake)
         self.f_clip = QCheckBox("Keep clipboard history (passwords and keys are never saved)")
         self.f_clip.setChecked(s.clipboard_history)
         self.f_autostart = QCheckBox("Start Nova when Windows starts")
@@ -1064,7 +1094,9 @@ class MainWindow(QWidget):
         form.addRow("", self.f_wake)
         form.addRow("", self.f_tts)
         form.addRow("", self.f_tts_typed)
+        form.addRow("", self.f_clap)
         form.addRow("", self.f_orb)
+        form.addRow("", self.f_particles)
         form.addRow("", self.f_clip)
         form.addRow("", self.f_autostart)
         form.addRow("Interrupting Nova", self.f_barge)
@@ -1102,17 +1134,18 @@ class MainWindow(QWidget):
         form.addRow("", self.f_butler)
         form.addRow("", self.f_devapi)
         form.addRow("Developer API key", dev_row)
-        hotkeys = QLabel(
-            f"Hotkeys: type <b>{s.hotkey_text}</b> · talk <b>{s.hotkey_talk}</b> · stop <b>{s.hotkey_stop}</b>"
-            f" · full HUD <b>{s.hotkey_hud}</b> · status widget <b>{s.hotkey_hud_widget}</b>"
-        )
-        hotkeys.setObjectName("muted")
-        form.addRow("", hotkeys)
+        self.hotkeys_label = QLabel()
+        self.hotkeys_label.setObjectName("muted")
+        self.show_hotkeys({})
+        form.addRow("", self.hotkeys_label)
 
         self.perm_table = QTableWidget(0, 3)
         self.perm_table.setHorizontalHeaderLabels(["Action", "Agent", "Permission"])
         self.perm_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.perm_table.verticalHeader().hide()
+        self.perm_table.verticalHeader().setDefaultSectionSize(40)
+        self.perm_table.setShowGrid(False)
+        self.perm_table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.perm_table.setMinimumHeight(320)
 
         save = QPushButton("Save settings")
@@ -1197,6 +1230,8 @@ class MainWindow(QWidget):
             "tts_enabled": self.f_tts.isChecked(),
             "speak_typed_replies": self.f_tts_typed.isChecked(),
             "show_orb": self.f_orb.isChecked(),
+            "particles": self.f_particles.isChecked(),
+            "clap_wake": self.f_clap.isChecked(),
             "clipboard_history": self.f_clip.isChecked(),
             "proactive_enabled": self.f_proactive.isChecked(),
             "proactive_voice": self.f_proactive_voice.isChecked(),
@@ -1242,31 +1277,6 @@ class MainWindow(QWidget):
             "dev_api_enabled": self.f_devapi.isChecked(),
             "_autostart": self.f_autostart.isChecked(),
         })
-
-    def paintEvent(self, e) -> None:
-        """The HUD behind everything: a faint grid and two soft lights, so the window has depth."""
-        super().paintEvent(e)
-        if theme.resolve(self.settings.theme) != "dark":
-            return
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        for centre, colour, size in (((w * 0.78, h * 0.12), QColor(90, 210, 255), max(w, h) * 0.55),
-                                     ((w * 0.12, h * 0.95), QColor(139, 124, 255), max(w, h) * 0.45)):
-            glow = QRadialGradient(QPointF(*centre), size)
-            tint = QColor(colour)
-            tint.setAlpha(34)
-            glow.setColorAt(0.0, tint)
-            tint2 = QColor(colour)
-            tint2.setAlpha(0)
-            glow.setColorAt(1.0, tint2)
-            p.fillRect(self.rect(), glow)
-        p.setPen(QPen(QColor(90, 210, 255, 10), 1))
-        for x in range(0, w, 46):
-            p.drawLine(x, 0, x, h)
-        for y in range(0, h, 46):
-            p.drawLine(0, y, w, y)
-        p.end()
 
     def closeEvent(self, e) -> None:
         # Closing the window keeps Nova running in the tray (SRS 1.3)

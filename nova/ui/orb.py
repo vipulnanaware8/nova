@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from nova.ui.glass import fade_in
 from nova.ui.widgets import VoiceOrb
 
-SIZE = 170
+SIZE = 200
 
 
 class OrbOverlay(QWidget):
@@ -52,10 +52,15 @@ class OrbOverlay(QWidget):
             self.hide()
             return
         if not self.isVisible():
-            geo = QGuiApplication.primaryScreen().availableGeometry()
-            self.move(geo.center().x() - SIZE // 2, geo.bottom() - SIZE - 16)
+            self.place()
             self.show()
             fade_in(self, 160)
+
+    def place(self) -> QPoint:
+        """Move to the bottom centre of the screen. Returns the orb's centre there."""
+        geo = QGuiApplication.primaryScreen().availableGeometry()
+        self.move(geo.center().x() - SIZE // 2, geo.bottom() - SIZE - 16)
+        return self.geometry().center()
 
     def set_level(self, level: float) -> None:
         self.level = level

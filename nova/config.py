@@ -17,7 +17,7 @@ LOG_FILE = APP_DIR / "nova.log"
 @dataclass
 class Settings:
     first_run_done: bool = False
-    settings_version: int = 5
+    settings_version: int = 6
     user_name: str = ""
     assistant_name: str = "Nova"
     # Desktop login (Continue with Google). The first account to sign in owns this Nova.
@@ -63,7 +63,7 @@ class Settings:
     interpreter_languages: list[str] = field(default_factory=lambda: ["en", "hi"])
 
     # Claude
-    model: str = "claude-opus-5-5"
+    model: str = "claude-opus-5-6"
     # Voice replies need to be quick; raise to "medium"/"high" for harder reasoning.
     effort: str = "low"
     # Start a fresh conversation after this many idle seconds.
@@ -100,7 +100,9 @@ class Settings:
 
     # UI
     show_orb: bool = True
-    theme: str = "system"  # "system" (follow Windows) | "light" | "dark"
+    particles: bool = True  # particle core drawn by the graphics card; off = the simple orb
+    clap_wake: bool = True  # clapping twice works like "Hey Nova"
+    theme: str = "dark"  # "system" (follow Windows) | "light" | "dark"
 
     # Accounts
     ms_client_id: str = ""  # Azure app registration (Application ID)
@@ -254,6 +256,15 @@ class Settings:
             if settings.gemini_strong_model in ("gemini-flash-latest", "gemini-2.5-flash"):
                 settings.gemini_strong_model = "gemini-3.5-flash"
             settings.settings_version = 5
+            settings.save()
+        if data.get("settings_version", 1) < 6:
+            # v6: Claude Opus 5.6 replaces 5.5 at the same price; a model the owner picked themselves is kept
+            if settings.model == "claude-opus-5-5":
+                settings.model = "claude-opus-5-6"
+            # ... and the space look the owner chose is dark; Light / Follow Windows stay in Settings
+            if settings.theme == "system":
+                settings.theme = "dark"
+            settings.settings_version = 6
             settings.save()
         return settings
 

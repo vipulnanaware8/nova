@@ -19,8 +19,8 @@ import numpy as np
 import sounddevice as sd
 
 from nova.config import Settings
+from nova.voice.claps import ClapDetector
 from nova.voice.stt import shared
-from nova.voice.tts import chime
 
 log = logging.getLogger("nova.voice")
 
@@ -28,7 +28,7 @@ SAMPLE_RATE = 16000
 BLOCK = 1600  # 100 ms
 BLOCK_S = BLOCK / SAMPLE_RATE
 NO_SPEECH_TIMEOUT_S = 5.0
-CHIME_S = 0.3  # length of the "listening" chime (0.24 s) plus a little echo
+SETTLE_S = 0.3  # start of a recording that is skipped: echo of a clap or of Nova's own voice
 WAKE_CONFIDENCE = 0.6
 UTTERANCE_BUFFER_S = 10.0
 
@@ -62,6 +62,7 @@ class VoiceEngine:
         is_busy: Callable[[], bool],
         is_speaking: Callable[[], bool] = lambda: False,
         voice_id=None,
+        on_clap: Callable[[], None] = lambda: None,
     ):
         self.settings = settings
         self.on_command = on_command
@@ -71,6 +72,8 @@ class VoiceEngine:
         self.is_busy = is_busy
         self.is_speaking = is_speaking
         self.voice_id = voice_id  # nova.voice.voiceid.VoiceID or None
+        self.on_clap = on_clap
+        self.claps = ClapDetector()
         self._barge_frames = 0
         self._headphones = (0.0, False)  # (checked_at, result)
         self._sample_request = threading.Event()
@@ -134,7 +137,7 @@ class VoiceEngine:
         self._ptt.set()
 
     def record_sample(self, timeout: float = 15.0):
-        """Record one spoken sentence (no wake word, no chime) for Voice ID enrollment. Blocking."""
+        """Record one spoken sentence (no wake word) for Voice ID enrollment. Blocking."""
         self._sample_done.clear()
         self._sample_audio = None
         self._sample_request.set()
@@ -206,6 +209,12 @@ class VoiceEngine:
                     self._record(CONTINUOUS, first=data)
                 continue
 
+            if self._clapped(data):
+                utterance.clear()
+                self.on_clap()
+                self._record(RECORD)
+                continue
+
             if self._recognizer is None:
                 continue
             utterance.append(data)
@@ -215,6 +224,16 @@ class VoiceEngine:
                 result = json.loads(self._recognizer.Result())
                 self._on_final(result, utterance)
                 utterance.clear()
+
+    def _clapped(self, data: bytes) -> bool:
+        """Two claps wake Nova. Not while she speaks or works: her own voice or a film could cancel a task."""
+        if not self.settings.clap_wake or self.is_busy():
+            self.claps.reset()
+            return False
+        if self.claps.feed(data):
+            log.info("wake: double clap")
+            return True
+        return False
 
     def _on_final(self, result: dict, utterance: list[bytes]) -> None:
         words = result.get("result", [])
@@ -263,7 +282,7 @@ class VoiceEngine:
     def _capture_utterance(self, first: bytes | None, ignore_s: float, max_s: float):
         """Record until the speaker stops. Returns (frames, speech_found, elapsed_s).
 
-        - The first `ignore_s` seconds (Nova's own chime) can't count as speech and are dropped.
+        - The first `ignore_s` seconds (echo of a clap or of Nova's voice) can't count as speech and are dropped.
         - "Stopped talking" is judged relative to how loud this speaker was, so steady background
           noise (fans, traffic) doesn't keep the recording open.
         - 0.3 s before speech starts is kept so the first syllable isn't clipped.
@@ -286,7 +305,7 @@ class VoiceEngine:
                     continue
             elapsed += BLOCK_S
             if elapsed <= ignore_s + 1e-6:  # float sums of 0.1 overshoot slightly
-                continue  # Nova's chime
+                continue
             rms = _rms(data)
             recent = (recent + [rms])[-3:]
             level = sum(recent) / len(recent)  # smoothed, so short gaps between words don't end it
@@ -309,13 +328,11 @@ class VoiceEngine:
         return frames, started, elapsed
 
     def _record(self, mode: str, first: bytes | None = None) -> None:
+        self.claps.reset()  # the detector doesn't hear what is recorded here
         self._mode = mode
         self.on_state("listening")
-        played_chime = mode != CONTINUOUS
-        if played_chime:
-            chime("listen")
         frames, started, elapsed = self._capture_utterance(
-            first, ignore_s=CHIME_S if played_chime else 0.0,
+            first, ignore_s=0.0 if mode == CONTINUOUS else SETTLE_S,
             max_s=6.0 if mode == ANSWER else self.settings.max_record_s,
         )
         self.on_level(0.0)
@@ -360,7 +377,6 @@ class VoiceEngine:
 
     def _deliver(self, text: str, lang: str, owner: dict | None = None) -> None:
         self.last_language = lang
-        chime("done")
         self.on_command(text, lang, owner)
 
     def _barge_any(self) -> bool:

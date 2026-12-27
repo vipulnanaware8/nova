@@ -25,8 +25,9 @@ from nova.ui.suggestion import SuggestionCard
 from nova.ui.taskboard import TaskBoard
 from nova.ui.mainwindow import MainWindow
 from nova.ui.orb import OrbOverlay
+from nova.ui.particles import ClapBurst
 from nova.ui.quickinput import QuickInput
-from nova.ui import glass, theme
+from nova.ui import glass, particles, theme
 from nova.voice.tts import TextToSpeech
 
 log = logging.getLogger("nova.app")
@@ -87,6 +88,7 @@ def make_icon() -> QIcon:
 class Controller(QObject):
     # Signals let worker/voice/hotkey/network threads update the UI safely
     sig_orb = Signal(str)
+    sig_clap = Signal()
     sig_level = Signal(float)
     sig_status = Signal(str)
     sig_user = Signal(str, str)
@@ -243,6 +245,8 @@ class Controller(QObject):
     # -------------------------------------------------------------------- setup
 
     def _build_ui(self) -> None:
+        particles.enabled = self.settings.particles
+        self.clap_burst = ClapBurst()
         self.orb = OrbOverlay(speaking_level=lambda: self.tts.level)
         self.quick = QuickInput()
         self.confirm_card = ConfirmCard()
@@ -291,6 +295,7 @@ class Controller(QObject):
     def _connect(self) -> None:
         w = self.window
         self.sig_orb.connect(self._set_orb)
+        self.sig_clap.connect(self._clap)
         self.sig_level.connect(self.orb.set_level)
         self.sig_status.connect(self._set_status)
         self.sig_user.connect(lambda t, s: w.add_message("user", t, s))
@@ -403,20 +408,26 @@ class Controller(QObject):
                  "masked": aikeys.mask(e["key"])} for e in chain]
 
     def _register_hotkeys(self) -> None:
-        import keyboard
+        from nova.core.hotkeys import Hotkeys
 
-        for hotkey, signal in [
+        self.hotkeys = Hotkeys([(hotkey, signal.emit) for hotkey, signal in [
             (self.settings.hotkey_text, self.sig_hotkey_text),
             (self.settings.hotkey_talk, self.sig_hotkey_talk),
             (self.settings.hotkey_stop, self.sig_stop),
             (self.settings.hotkey_teach_stop, self.sig_teach_stop),
             (self.settings.hotkey_hud, self.sig_hud_toggle),
             (self.settings.hotkey_hud_widget, self.sig_hud_widget_toggle),
-        ]:
-            try:
-                keyboard.add_hotkey(hotkey, signal.emit)
-            except (ValueError, ImportError) as e:
-                log.warning("Could not register hotkey %s: %s", hotkey, e)
+        ]])
+        failed = self.hotkeys.start()
+        if failed:
+            self.sig_notify.emit("Another program already uses " + ", ".join(failed) + ", so that Nova hotkey is off.")
+        from nova.core import storage
+
+        self.window.show_hotkeys(self.hotkeys.moved)
+        for old, new in self.hotkeys.moved.items():
+            if storage.get_kv("hotkey_moved_" + old) != new:  # say it once, not at every start
+                storage.set_kv("hotkey_moved_" + old, new)
+                self.sig_notify.emit(f"Another program already uses {old}, so Nova uses {new} instead.")
 
     def _start_voice(self) -> None:
         from nova.voice.engine import VoiceEngine
@@ -439,6 +450,7 @@ class Controller(QObject):
                 is_busy=self._busy,
                 is_speaking=lambda: self.tts.speaking,
                 voice_id=self.voice_id,
+                on_clap=self.sig_clap.emit,
             )
             self.voice.start(model_path)
             if model_path:
@@ -627,6 +639,7 @@ class Controller(QObject):
         from nova.core import mcp_host
 
         self.stop(silent=True)
+        self.hotkeys.stop()
         self.proactive.stop()
         self.automation_engine.stop()
         self.tg_bot.stop()
@@ -1828,6 +1841,10 @@ class Controller(QObject):
 
     # ---------------------------------------------------------------- UI slots
 
+    def _clap(self) -> None:
+        """Double clap: particles fly over the screen and gather into the orb, which is already listening."""
+        self.clap_burst.play(self.orb.place(), self.orb.orb.height() * 0.27)
+
     def _set_orb(self, state: str) -> None:
         if not self.settings.show_orb and state != "hidden":
             return
@@ -1916,6 +1933,7 @@ class Controller(QObject):
         for k, v in values.items():
             setattr(self.settings, k, v)
         self.tts.voices = dict(self.settings.tts_voices)
+        particles.enabled = self.settings.particles
         if hasattr(self, "hud_widget"):
             self.hud_widget.setVisible(self.settings.hud_widget)
         self._refresh_usage()

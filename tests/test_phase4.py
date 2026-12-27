@@ -407,6 +407,27 @@ def test_endpointing_ignores_chime_and_background_noise():
     assert len(frames) <= 3 + 12 + 10                 # pre-roll + speech + end-of-speech tail; no chime or fan prelude
 
 
+def test_waking_nova_makes_no_sound(monkeypatch):
+    """Owner: the tone after "Hey Nova" sounded like a notification."""
+    import numpy as np
+    import sounddevice as sd
+
+    from nova.voice.engine import RECORD, VoiceEngine
+
+    played, states, commands = [], [], []
+    monkeypatch.setattr(sd, "play", lambda *a, **k: played.append(a))
+    v = VoiceEngine(Settings(), lambda text, *a: commands.append(text), lambda: None, states.append,
+                    lambda l: None, lambda: False)
+    v._running = True
+    v.stt = type("Stt", (), {"transcribe": lambda self, audio, allowed=None: ("open chrome", "en")})()
+    rng = np.random.default_rng(2)
+    for level in [0.002] * 5 + [0.25] * 10 + [0.002] * 30:
+        v._q.put(_block(level, rng))
+    v._record(RECORD)
+    assert commands == ["open chrome"] and "listening" in states
+    assert played == []
+
+
 def test_endpointing_gives_up_on_noise_alone():
     import numpy as np
 
